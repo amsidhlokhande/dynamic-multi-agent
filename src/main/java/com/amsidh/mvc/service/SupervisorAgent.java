@@ -37,9 +37,10 @@ public class SupervisorAgent {
         return client.prompt()
                 .user(userSpec -> userSpec
                         .text(agentProperties.supervisor().userPrompt(), StandardCharsets.UTF_8)
-                        .param("state", String.valueOf(state))
+                        .param("partySummary", TripChecks.partySummary(state.request()))
+                        .param("state", TripChecks.compactState(state))
                         .param("itineraryIssues", String.valueOf(TripChecks.itineraryIssues(state)))
-                        .param("history", String.valueOf(history))
+                        .param("history", TripChecks.compactHistory(history))
                         .param("allowedActions", String.valueOf(allowedActions))
                         .param("remainingSteps", String.valueOf(remainingSteps)))
                 .call()

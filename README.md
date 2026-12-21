@@ -57,7 +57,7 @@ A Spring Boot + Spring AI **dynamic multi-agent trip planning service** that use
 | Java | `21` |
 | Spring Boot | `4.2.1` (`spring-boot-starter-webmvc`, `spring-boot-starter-webmvc-test`) |
 | Spring AI | `2.1.1` (`spring-ai-starter-model-openai`, BOM `spring-ai-bom`) |
-| Default OpenAI Model | `gpt-4.1-mini` |
+| Default LLM Provider | Any OpenAI-compatible API via `SPRING_AI_OPENAI_BASE_URL`, `OPENAI_API_KEY`, `SPRING_AI_OPENAI_CHAT_MODEL` (verified with Groq `openai/gpt-oss-120b`) |
 | OpenAPI & Scalar UI | `springdoc-openapi-starter-webmvc-scalar:3.3.0` (`scalar-webmvc` `0.12.3`) |
 | Build Tool | Maven (`spring-boot-maven-plugin`) |
 | Packaged Artifact | `target/dynamic-trip-planner-0.0.1-SNAPSHOT.jar` |
@@ -69,7 +69,7 @@ A Spring Boot + Spring AI **dynamic multi-agent trip planning service** that use
 - **No authentication / Spring Security** configured.
 - **No Spring Boot Actuator** health/metrics endpoints configured.
 - **No persistence or async job queue** — requests run synchronously end-to-end.
-- **No automated test suite** currently exists under `src/test/`.
+- **Automated unit & workflow tests** live under `src/test/` (mocked `ChatClient` / `TripAgents` / `SupervisorAgent`—no live API calls required).
 - **No `Dockerfile` or `docker-compose.yml`** is committed yet (copy-paste templates are provided in [Section 7](#7-docker-desktop-setup-on-windows)).
 
 ---
@@ -160,7 +160,8 @@ dynamic-multi-agent/
     │   ├── DynamicTripApplication.java            # @SpringBootApplication entry point
     │   ├── config/
     │   │   ├── AgentConfiguration.java            # Declares 5 named ChatClient beans
-    │   │   └── AgentProperties.java               # Binds & validates trip.agents.* prompt resources at startup
+    │   │   ├── AgentProperties.java               # Binds & validates trip.agents.* prompt resources at startup
+    │   │   └── OpenApiConfiguration.java          # Custom OpenAPI 3.1 title, version, and description
     │   ├── controller/
     │   │   └── TripController.java                # POST /trips/plan REST controller
     │   ├── dto/                                   # Immutable Java records & enums
@@ -168,6 +169,7 @@ dynamic-multi-agent/
     │   │   ├── AttractionOption.java
     │   │   ├── BudgetProposal.java
     │   │   ├── BudgetResult.java
+    │   │   ├── ChildInfo.java
     │   │   ├── DayPlan.java
     │   │   ├── ItineraryResult.java
     │   │   ├── NextAction.java
@@ -178,6 +180,7 @@ dynamic-multi-agent/
     │   │   ├── TripRequest.java
     │   │   ├── TripResponse.java
     │   │   ├── TripState.java
+    │   │   ├── TripType.java
     │   │   ├── WorkflowStatus.java
     │   │   └── WorkflowStep.java
     │   ├── service/
@@ -185,7 +188,7 @@ dynamic-multi-agent/
     │   │   ├── SupervisorAgent.java               # Invokes supervisorClient -> SupervisorDecision
     │   │   └── TripAgents.java                    # Invokes 4 specialist clients + Java BigDecimal math
     │   └── util/
-    │       └── TripChecks.java                    # Deterministic research, itinerary, and completion checks
+    │       └── TripChecks.java                    # Multi-pax room/vehicle math, validation, compactState/compactHistory
     └── resources/
         ├── application.yaml                       # Server, OpenAI, workflow, prompts, Springdoc/Scalar, logging
         └── prompts/
@@ -196,6 +199,11 @@ dynamic-multi-agent/
             ├── itinerary.txt                      # Itinerary specialist system prompt
             ├── review.txt                         # Review specialist system prompt
             └── agent-user.txt                     # Shared user prompt template for all 4 specialists
+└── src/test/java/com/amsidh/mvc/                  # 29 unit & workflow tests (no live LLM calls)
+    ├── dto/TripStateTest.java
+    ├── service/DynamicTripOrchestratorTest.java
+    ├── service/TripAgentsTest.java
+    └── util/TripChecksTest.java
 ```
 
 ### Component Internals & Bean Wiring
@@ -223,13 +231,14 @@ dynamic-multi-agent/
    - Runs `for (int step = 1; step <= maxSteps; step++)`, passing `List.copyOf(history)`, `Set.copyOf(allowed)`, and `remainingSteps = maxSteps - step + 1` (so step `1` sees `12`, step `12` sees `1`).
    - Appends `WorkflowStep` to `history` **after** `validDecision(...)` passes and **before** running the specialist agent.
    - Measures specialist execution duration using `System.nanoTime()` (excludes the supervisor LLM call and is not logged when returning early on `FINISH`, `STOP`, or `AGENT_ERROR`).
+   - Wraps every supervisor and specialist call in `callWithRetry(...)`: retries transient `429` / rate-limit errors up to `2` times (honoring `"try again in X.Ys"` / `"Xms"` + `500 ms` buffer, capped at `20 s`), **skips retrying** hard billing/quota errors (`no credits remaining`, `insufficient_quota`), and retries malformed JSON parse errors (`StreamReadException`, `JsonParseException`, `MismatchedInputException`) once (`250 ms`).
 
 5. **Subtle Internal Difference: `SupervisorAgent` vs `TripAgents`**
 
 | Aspect | `SupervisorAgent` | `TripAgents` |
 | --- | --- | --- |
 | Prompt charset | `StandardCharsets.UTF_8` | `StandardCharsets.UTF_8` |
-| Template param types | Converts all 5 values with `String.valueOf(...)` | Passes raw `state` and `TripChecks.itineraryIssues(state)` objects; replaces `null` instructions with `""` via `Objects.requireNonNullElse` |
+| State & history format | Passes `TripChecks.partySummary(request)`, `TripChecks.compactState(state)`, and `TripChecks.compactHistory(history)` (cuts token usage for free-tier TPM limits) | Passes `TripChecks.partySummary(request)`, `TripChecks.compactState(state)`, raw `TripChecks.itineraryIssues(state)`, and `Objects.requireNonNullElse(instructions, "")` |
 | Null LLM entity handling | Returns `.entity(SupervisorDecision.class)` directly; `null` is caught by `validDecision(...)` → **`INVALID_DECISION`** | Wrapped in `required(...)` (`Objects.requireNonNull(..., "Agent returned no structured result.")`) → **`AGENT_ERROR`** |
 | Post-call validation | Done in `DynamicTripOrchestrator.validDecision()` | Done inside `research()`, `budget()`, `review()`; `itinerary()` defers validation to `TripChecks.itineraryIssues()` |
 
@@ -237,18 +246,18 @@ dynamic-multi-agent/
 
 | Bean Name | Caller | System Prompt | User Prompt | Runtime Placeholders | Structured Output |
 | --- | --- | --- | --- | --- | --- |
-| `supervisorClient` | `SupervisorAgent.decide()` | `prompts/supervisor.txt` | `prompts/supervisor-user.txt` | `{state}`, `{itineraryIssues}`, `{history}`, `{allowedActions}`, `{remainingSteps}` | `SupervisorDecision` |
-| `researchClient` | `TripAgents.research()` | `prompts/research.txt` | `prompts/agent-user.txt` | `{state}`, `{itineraryIssues}`, `{instructions}` | `ResearchResult` |
-| `budgetClient` | `TripAgents.budget()` | `prompts/budget.txt` | `prompts/agent-user.txt` | `{state}`, `{itineraryIssues}`, `{instructions}` | `BudgetProposal` |
-| `itineraryClient` | `TripAgents.itinerary()` | `prompts/itinerary.txt` | `prompts/agent-user.txt` | `{state}`, `{itineraryIssues}`, `{instructions}` | `ItineraryResult` |
-| `reviewClient` | `TripAgents.review()` | `prompts/review.txt` | `prompts/agent-user.txt` | `{state}`, `{itineraryIssues}`, `{instructions}` | `ReviewResult` |
+| `supervisorClient` | `SupervisorAgent.decide()` | `prompts/supervisor.txt` | `prompts/supervisor-user.txt` | `{partySummary}`, `{state}`, `{itineraryIssues}`, `{history}`, `{allowedActions}`, `{remainingSteps}` | `SupervisorDecision` |
+| `researchClient` | `TripAgents.research()` | `prompts/research.txt` | `prompts/agent-user.txt` | `{partySummary}`, `{state}`, `{itineraryIssues}`, `{instructions}` | `ResearchResult` |
+| `budgetClient` | `TripAgents.budget()` | `prompts/budget.txt` | `prompts/agent-user.txt` | `{partySummary}`, `{state}`, `{itineraryIssues}`, `{instructions}` | `BudgetProposal` |
+| `itineraryClient` | `TripAgents.itinerary()` | `prompts/itinerary.txt` | `prompts/agent-user.txt` | `{partySummary}`, `{state}`, `{itineraryIssues}`, `{instructions}` | `ItineraryResult` |
+| `reviewClient` | `TripAgents.review()` | `prompts/review.txt` | `prompts/agent-user.txt` | `{partySummary}`, `{state}`, `{itineraryIssues}`, `{instructions}` | `ReviewResult` |
 
 **Key rules encoded in the prompt files:**
-- **`supervisor.txt`**: INR only; pick exactly one action from `allowedActions`; pick `BUDGET` directly when cheaper options already exist in research; never invent lower prices; delegate review failures to the right specialist; understand state invalidation; avoid repeating unsuccessful approaches; choose `FINISH` promptly when complete or `STOP` when infeasible.
-- **`research.txt`**: Produce both cheaper and more comfortable options; unique nonblank IDs; nonnegative amounts; explain assumptions/uncertainties; on revision, never arbitrarily slash the same option's price to fit the budget.
-- **`budget.txt`**: Pick one `accommodationId`, one `transportId`, and a nonempty list of unique `attractionIds` strictly from the **current** research; explain compromises/unmet preferences; never invent IDs, modify prices, or calculate/return a final total.
-- **`itinerary.txt`**: Produce exact requested day count numbered `1..N`; schedule every selected attraction **exactly once** (no additions); describe morning, afternoon, and evening; no extra paid activities; group nearby sights; respect pacing; do not invent opening times or exact travel times.
-- **`review.txt`**: Qualitative assessment of preferences, pacing, option consistency, unsupported extra costs, and tradeoff clarity. Return `valid=false` when meaningful revision is needed; if `valid=true`, `issues` must be empty. Approval is a planning assessment, not real-world availability verification.
+- **`supervisor.txt` & `supervisor-user.txt`**: INR only; pick exactly one action strictly from `allowedActions`; **never choose `FINISH` unless listed in `allowedActions`** (`review` must be non-null with `valid=true` and empty `issues`); empty `itineraryIssues` alone requires running `REVIEW` first; pick `BUDGET` directly when cheaper options already exist in research; never ask `BUDGET` to calculate totals; keep reason/instructions concise; do not request exact clock start/end times from `ITINERARY`.
+- **`research.txt`**: Produce cheaper and more comfortable options tailored to party type; per-room night rate, per-vehicle daily rate with `maxPassengers >= 1`, per-adult & per-child (age 5–17) food/entry rates; unique nonblank IDs; nonnegative amounts; never arbitrarily slash the same option's price on revision.
+- **`budget.txt`**: Pick one `accommodationId`, one `transportId`, and a nonempty list of unique `attractionIds` strictly from the **current** research; prefer vehicles minimizing multi-vehicle splits; explain compromises concisely (2–3 sentences) without misstating nights (`numberOfDays - 1`), rooms, or party size; never calculate a final total.
+- **`itinerary.txt`**: Produce exact requested day count numbered `1..N`; schedule every selected attraction **exactly once** (no additions); describe morning, afternoon, and evening **without exact clock start/end times, opening times, or travel durations**; keep activities age-appropriate; only mark a meal as included in accommodation when explicitly listed in its description; no extra paid activities.
+- **`review.txt`**: Qualitative assessment of preferences, party needs, pacing, option/meal consistency, invented clock times, wrong night/room/vehicle counts, unsupported extra costs, and tradeoff clarity. **Trusts Java's `BudgetResult` totals**—does not flag food/entry totals for excluding children under age 5. If `valid=true`, `issues` must be empty.
 - **`agent-user.txt`**: Appends `"All prices must be identified as unverified estimates."` to every specialist call.
 
 ### Dynamic Supervisor Loop & Allowed Actions
@@ -317,27 +326,43 @@ stateDiagram-v2
    - `1 <= numberOfDays <= 14`
    - `budget != null && budget.signum() > 0`
    - `preferences == null || preferences.length() <= 4000`
-   - Exception reason: `"Provide a destination, 1–14 days, a positive INR budget and preferences of at most 4000 characters."`
+   - `adults == null` (defaults to `1`, solo) or `1 <= adults <= 50`
+   - `children == null` (defaults to empty) or up to `50` non-null `ChildInfo` items with `0 <= age <= 17`
+   - `requestedRooms == null` (auto-calculated) or `calculateMinimumRooms(request) <= requestedRooms <= 50`
    - > **Note:** Spring Boot's default error attributes omit the exception `message` field from the JSON response unless `server.error.include-message=always` is configured (it is not set in `application.yaml`).
 
-2. **Research Validation (`TripChecks.validateResearch`)** — throws `IllegalArgumentException` (caught as `AGENT_ERROR`):
+2. **Room & Vehicle Allocation (`TripChecks.calculateMinimumRooms` / `calculateRooms` / `calculateVehicles`)**:
+   - **Adult rooms:** `ceil(adults / 2)` (2 adults per room / couple).
+   - **Under-5 sharing rule:** One child with `age < 5` and `separateAccommodation == false` shares each adult room at **no extra room cost**.
+   - **Additional rooms:** Children aged `5+`, children with `separateAccommodation == true`, and any overflow under-5 sharing children beyond `adultRooms` require extra rooms (`ceil(count / 2)`).
+   - **Explicit override:** If `requestedRooms` is provided and `>= minimumRooms`, Java uses `requestedRooms`.
+   - **Vehicles:** `ceil(totalTravelers / transport.maxPassengers)`.
+   - **Paying children:** Children aged `5+` are billed child food and attraction entry rates; children under `5` are billed `0`.
+
+3. **Research Validation (`TripChecks.validateResearch`)** — throws `IllegalArgumentException` (caught as `AGENT_ERROR`):
    - `result`, `accommodationOptions`, `transportOptions`, `attractions` must be non-null and non-empty.
    - Every option must be non-null with a nonblank ID that is **unique within its own category** (IDs are not checked for global uniqueness across categories).
-   - `estimatedCostPerNight`, `estimatedCostPerDay`, `estimatedEntryCost`, and `estimatedFoodCostPerDay` must be non-null and `>= 0`.
+   - `estimatedCostPerNight`, `estimatedCostPerDay`, `estimatedEntryCost`, `estimatedChildEntryCost`, `estimatedFoodCostPerDay`, and `estimatedChildFoodCostPerDay` must be non-null and `>= 0`.
+   - Every `TransportOption` must have `maxPassengers >= 1`.
    - `assumptions` must be non-null (may be empty).
    - *Internal note:* `description`, `name`, and `area` text fields are **not** checked for blankness in Java.
 
-3. **Budget Validation & Calculation (`TripAgents.budget`)** — throws `IllegalArgumentException` / `NullPointerException` (caught as `AGENT_ERROR`):
+4. **Budget Validation & Calculation (`TripAgents.budget`)** — throws `IllegalArgumentException` / `NullPointerException` (caught as `AGENT_ERROR`):
    - `state.research()` and `state.request().budget()` must be non-null; `numberOfDays >= 1`.
    - `proposal.attractionIds()` must be non-null, non-empty, contain no null/blank IDs, and contain no duplicates.
    - `accommodationId`, `transportId`, and every `attractionId` must exist in the **current** `state.research()` (a `null` ID fails lookup and throws `"Unknown ... ID: null"`).
    - Exact `BigDecimal` calculation:
      ```text
      nights            = numberOfDays - 1   (a 1-day trip bills 0 nights!)
-     accommodationCost = selectedAccommodation.estimatedCostPerNight * nights
-     transportCost     = selectedTransport.estimatedCostPerDay * numberOfDays
-     foodCost          = research.estimatedFoodCostPerDay * numberOfDays
-     activityCost      = sum(selectedAttraction.estimatedEntryCost)
+     rooms             = TripChecks.calculateRooms(request)
+     vehicles          = ceil(totalTravelers / selectedTransport.maxPassengers)
+     payingChildren    = count(child.age >= 5)
+     accommodationCost = selectedAccommodation.estimatedCostPerNight * rooms * nights
+     transportCost     = selectedTransport.estimatedCostPerDay * vehicles * numberOfDays
+     foodCost          = (research.estimatedFoodCostPerDay * adults
+                          + research.estimatedChildFoodCostPerDay * payingChildren) * numberOfDays
+     activityCost      = sum(attraction.estimatedEntryCost * adults
+                          + attraction.estimatedChildEntryCost * payingChildren)
      totalCost         = accommodationCost + transportCost + foodCost + activityCost
      withinBudget      = totalCost.compareTo(request.budget()) <= 0
      ```
@@ -390,15 +415,16 @@ stateDiagram-v2
 
 ## 3. Configuration Reference
 
-All defaults live in [src/main/resources/application.yaml](file:///C:/Users/amsid/projects/java_projects/dynamic-multi-agent/src/main/resources/application.yaml):
+All defaults live in [src/main/resources/application.yaml](src/main/resources/application.yaml):
 
 | Property | Default / Value | Description |
 | --- | --- | --- |
 | `server.port` | `8081` | HTTP server port |
 | `server.servlet.context-path` | `/app/api/v1` | Base servlet context path for all endpoints |
 | `spring.application.name` | `dynamic-trip-planner` | Spring application name |
-| `spring.ai.openai.api-key` | `${OPENAI_API_KEY}` | **Required** environment variable for OpenAI API access |
-| `spring.ai.openai.chat.model` | `gpt-4.1-mini` | OpenAI chat model shared by all 5 `ChatClient` beans |
+| `spring.ai.openai.base-url` | `${SPRING_AI_OPENAI_BASE_URL}` | **Required** OpenAI-compatible base URL including `/v1` (e.g. `https://api.groq.com/openai/v1` or `https://api.openai.com/v1`) |
+| `spring.ai.openai.api-key` | `${OPENAI_API_KEY}` | **Required** API key for the configured LLM provider |
+| `spring.ai.openai.chat.model` | `${SPRING_AI_OPENAI_CHAT_MODEL}` | **Required** chat model ID shared by all 5 `ChatClient` beans (e.g. `openai/gpt-oss-120b` on Groq) |
 | `trip.workflow.max-steps` | `12` | Positive integer bounding total supervisor decisions (including `FINISH`/`STOP`) |
 | `trip.agents.<name>.system-prompt` | `classpath:prompts/<name>.txt` | System prompt for `research`, `budget`, `itinerary`, `review`, `supervisor` |
 | `trip.agents.<name>.user-prompt` | `classpath:prompts/agent-user.txt` *(or `supervisor-user.txt`)* | User prompt template resource |
@@ -432,8 +458,11 @@ All defaults live in [src/main/resources/application.yaml](file:///C:/Users/amsi
 | --- | --- | --- |
 | `destination` | `String` | Required, nonblank, length `<= 200` |
 | `numberOfDays` | `int` | Required, `1` to `14` inclusive |
-| `budget` | `BigDecimal` | Required, strictly `> 0` (INR) |
+| `budget` | `BigDecimal` | Required, strictly `> 0` (INR, total for entire party) |
 | `preferences` | `String` | Optional; if non-null, length `<= 4000` |
+| `adults` | `Integer` | Optional (defaults to `1`, solo); `1` to `50` inclusive |
+| `children` | `List<ChildInfo>` | Optional (defaults to empty); max `50` entries, each `age` `0..17` + `separateAccommodation` flag |
+| `requestedRooms` | `Integer` | Optional; if provided, must be `>= calculateMinimumRooms(request)` and `<= 50` |
 
 #### `TripResponse`
 | Field | Java Type | Description |
@@ -448,12 +477,14 @@ All defaults live in [src/main/resources/application.yaml](file:///C:/Users/amsi
 | Record / Enum | Fields (`name: type`) |
 | --- | --- |
 | `TripState` | `request: TripRequest`, `research: ResearchResult`, `budget: BudgetResult`, `itinerary: ItineraryResult`, `review: ReviewResult` |
-| `ResearchResult` | `accommodationOptions: List<AccommodationOption>`, `transportOptions: List<TransportOption>`, `attractions: List<AttractionOption>`, `estimatedFoodCostPerDay: BigDecimal`, `assumptions: List<String>` |
-| `AccommodationOption` | `id: String`, `description: String`, `estimatedCostPerNight: BigDecimal` |
-| `TransportOption` | `id: String`, `description: String`, `estimatedCostPerDay: BigDecimal` |
-| `AttractionOption` | `id: String`, `name: String`, `area: String`, `estimatedEntryCost: BigDecimal` |
+| `ChildInfo` | `age: int`, `separateAccommodation: boolean` |
+| `TripType` *(enum)* | `SOLO`, `COUPLE`, `FAMILY`, `GROUP` *(derived automatically from `adults` and `children`)* |
+| `ResearchResult` | `accommodationOptions: List<AccommodationOption>`, `transportOptions: List<TransportOption>`, `attractions: List<AttractionOption>`, `estimatedFoodCostPerDay: BigDecimal`, `estimatedChildFoodCostPerDay: BigDecimal`, `assumptions: List<String>` |
+| `AccommodationOption` | `id: String`, `description: String`, `estimatedCostPerNight: BigDecimal` *(per room)* |
+| `TransportOption` | `id: String`, `description: String`, `estimatedCostPerDay: BigDecimal` *(per vehicle)*, `maxPassengers: int` |
+| `AttractionOption` | `id: String`, `name: String`, `area: String`, `estimatedEntryCost: BigDecimal` *(per adult)*, `estimatedChildEntryCost: BigDecimal` *(per child age 5–17)* |
 | `BudgetProposal` | `accommodationId: String`, `transportId: String`, `attractionIds: List<String>`, `explanation: String` |
-| `BudgetResult` | `proposal: BudgetProposal`, `accommodationCost: BigDecimal`, `transportCost: BigDecimal`, `foodCost: BigDecimal`, `activityCost: BigDecimal`, `totalCost: BigDecimal`, `withinBudget: boolean` |
+| `BudgetResult` | `proposal: BudgetProposal`, `rooms: int`, `vehicles: int`, `accommodationCost: BigDecimal`, `transportCost: BigDecimal`, `foodCost: BigDecimal`, `activityCost: BigDecimal`, `totalCost: BigDecimal`, `withinBudget: boolean` |
 | `ItineraryResult` | `days: List<DayPlan>`, `explanation: String` |
 | `DayPlan` | `day: int`, `attractionIds: List<String>`, `morning: String`, `afternoon: String`, `evening: String` |
 | `ReviewResult` | `valid: boolean`, `issues: List<String>`, `recommendations: List<String>`, `summary: String` |
@@ -472,6 +503,8 @@ Scalar UI is auto-configured by `springdoc-openapi-starter-webmvc-scalar:3.3.0`:
 - **OpenAPI 3.1 JSON**: `http://localhost:8081/app/api/v1/v3/api-docs`
 
 **Important details:**
+- OpenAPI metadata (`"Dynamic Trip Planner API"`, version `"0.0.1-SNAPSHOT"`) and example `TripRequest`/`ChildInfo` fields are configured in `OpenApiConfiguration`, `TripController`, `TripRequest`, and `ChildInfo`.
+- `pom.xml` pins `io.swagger.core.v3:swagger-annotations:3.0.0` and excludes `swagger-annotations-jakarta` from `spring-ai-starter-model-openai` to prevent a `NoSuchMethodError: Schema.$dynamicRef()` classpath conflict with `springdoc 3.3.0`'s `swagger-core:3.0.0`.
 - Do **not** append a trailing slash: `/app/api/v1/scalar/` returns `404 Not Found` because Spring MVC does not match trailing slashes by default.
 - Springdoc automatically registers `org.springdoc.scalar.ScalarDisableAutoConfiguration` to exclude Scalar's standalone `ScalarWebMvcAutoConfiguration`, so only Springdoc's controller handles `/scalar`.
 
@@ -492,21 +525,32 @@ mvn -version
 ```
 Confirm `JAVA_HOME` points to your JDK 21 folder (e.g., `C:\Users\<you>\jdks\jdk21`) and both `%JAVA_HOME%\bin` and Maven's `bin` directory are on `PATH`.
 
-### Step 2: Set `OPENAI_API_KEY`
-Choose one method:
-- **Current PowerShell session (temporary):**
+### Step 2: Configure LLM Environment Variables (Required)
+`application.yaml` requires all three environment variables (no defaults):
+
+- **Groq (verified working, free tier available):**
   ```powershell
+  $env:SPRING_AI_OPENAI_BASE_URL = "https://api.groq.com/openai/v1"
+  $env:OPENAI_API_KEY = "<your-groq-api-key>"
+  $env:SPRING_AI_OPENAI_CHAT_MODEL = "openai/gpt-oss-120b"
+  ```
+- **OpenAI:**
+  ```powershell
+  $env:SPRING_AI_OPENAI_BASE_URL = "https://api.openai.com/v1"
   $env:OPENAI_API_KEY = "sk-your-openai-api-key"
+  $env:SPRING_AI_OPENAI_CHAT_MODEL = "gpt-4.1-mini"
   ```
-- **Current Command Prompt (`cmd.exe`) session (temporary):**
-  ```cmd
-  set OPENAI_API_KEY=sk-your-openai-api-key
+- **IntelliJ Run Configuration (semicolon-separated):**
+  ```text
+  SPRING_AI_OPENAI_BASE_URL=https://api.groq.com/openai/v1;OPENAI_API_KEY=<your-groq-api-key>;SPRING_AI_OPENAI_CHAT_MODEL=openai/gpt-oss-120b
   ```
-- **Persistent User Environment Variable (Windows):**
+- **Persistent User Environment Variable (Windows `cmd` / PowerShell):**
   ```powershell
-  setx OPENAI_API_KEY "sk-your-openai-api-key"
+  setx SPRING_AI_OPENAI_BASE_URL "https://api.groq.com/openai/v1"
+  setx OPENAI_API_KEY "<your-api-key>"
+  setx SPRING_AI_OPENAI_CHAT_MODEL "openai/gpt-oss-120b"
   ```
-  *(Open a new terminal window after running `setx`.)*
+  *(Open a new terminal window after running `setx`. Never commit API keys to Git.)*
 
 ### Step 3: Build the Project
 From `C:\Users\amsid\projects\java_projects\dynamic-multi-agent`:
@@ -604,11 +648,13 @@ Build the image:
 ```powershell
 docker build -t dynamic-trip-planner:latest .
 ```
-Run the container (injecting `OPENAI_API_KEY` at runtime):
+Run the container (injecting the 3 required LLM env vars at runtime):
 ```powershell
 docker run --rm --name dynamic-trip-planner `
   -p 8081:8081 `
-  -e OPENAI_API_KEY="sk-your-openai-api-key" `
+  -e SPRING_AI_OPENAI_BASE_URL="https://api.groq.com/openai/v1" `
+  -e OPENAI_API_KEY="<your-groq-api-key>" `
+  -e SPRING_AI_OPENAI_CHAT_MODEL="openai/gpt-oss-120b" `
   dynamic-trip-planner:latest
 ```
 Verify & manage:
@@ -620,7 +666,9 @@ Verify & manage:
 ### Step 4: (Optional) Run with Docker Compose
 Create **`.env`** in the project root (never commit to Git):
 ```env
-OPENAI_API_KEY=sk-your-openai-api-key
+SPRING_AI_OPENAI_BASE_URL=https://api.groq.com/openai/v1
+OPENAI_API_KEY=<your-groq-api-key>
+SPRING_AI_OPENAI_CHAT_MODEL=openai/gpt-oss-120b
 ```
 Create **`docker-compose.yml`** in the project root:
 ```yaml
@@ -632,8 +680,9 @@ services:
     ports:
       - "8081:8081"
     environment:
+      SPRING_AI_OPENAI_BASE_URL: ${SPRING_AI_OPENAI_BASE_URL}
       OPENAI_API_KEY: ${OPENAI_API_KEY}
-      SPRING_AI_OPENAI_CHAT_MODEL: gpt-4.1-mini
+      SPRING_AI_OPENAI_CHAT_MODEL: ${SPRING_AI_OPENAI_CHAT_MODEL}
       TRIP_WORKFLOW_MAX_STEPS: 12
     restart: unless-stopped
 ```
@@ -655,7 +704,7 @@ docker compose down
 ## 8. Postman Collection (Sample Requests & Expected Responses)
 
 A ready-to-import Postman Collection v2.1.0 is included at:
-- **[postman/dynamic-trip-planner.postman_collection.json](file:///C:/Users/amsid/projects/java_projects/dynamic-multi-agent/postman/dynamic-trip-planner.postman_collection.json)**
+- **[postman/dynamic-trip-planner.postman_collection.json](postman/dynamic-trip-planner.postman_collection.json)**
 
 > **Note:** Because trip plans are generated by OpenAI, IDs, descriptions, prices, and step traces in saved `POST /trips/plan` responses are **illustrative** snapshots matching the exact Java DTO schemas. Validation errors (`400 Bad Request`), OpenAPI JSON, and Scalar HTML match actual service output.
 
@@ -668,18 +717,23 @@ A ready-to-import Postman Collection v2.1.0 is included at:
 
 ### Included Requests
 
+13 requests across 3 folders:
+
 | Folder | Request Name | Method & Path | Saved Expected Response |
 | --- | --- | --- | --- |
-| Trip Planning | `1. Plan 3-Day Jaipur Trip (COMPLETED)` | `POST {{baseUrl}}/trips/plan` | `200 OK` (`COMPLETED`, 5 steps) |
-| Trip Planning | `2. Plan 2-Day Goa Trip (Over-Budget Re-selection -> COMPLETED)` | `POST {{baseUrl}}/trips/plan` | `200 OK` (`COMPLETED` after re-running `BUDGET`, 6 steps) |
-| Trip Planning | `3. Plan Unrealistic Budget Trip (STOPPED)` | `POST {{baseUrl}}/trips/plan` | `200 OK` (`STOPPED`, `itinerary` & `review` are `null`) |
-| Trip Planning | `4. Plan 1-Day Rishikesh Day Trip (0 Nights - COMPLETED)` | `POST {{baseUrl}}/trips/plan` | `200 OK` (`COMPLETED`, `accommodationCost: 0`) |
-| Trip Planning | `5. Plan 3-Day Kochi Trip (Review Revision -> COMPLETED)` | `POST {{baseUrl}}/trips/plan` | `200 OK` (`COMPLETED` after `REVIEW -> ITINERARY -> REVIEW -> FINISH`, 7 steps) |
-| Trip Planning | `6. Invalid Request - Zero Days (400 Bad Request)` | `POST {{baseUrl}}/trips/plan` | `400 Bad Request` |
-| Trip Planning | `7. Invalid Request - Negative Budget (400 Bad Request)` | `POST {{baseUrl}}/trips/plan` | `400 Bad Request` |
-| Trip Planning | `8. Invalid Request - Blank Destination (400 Bad Request)` | `POST {{baseUrl}}/trips/plan` | `400 Bad Request` |
-| API Documentation | `Get OpenAPI 3.1 Spec (JSON)` | `GET {{baseUrl}}/v3/api-docs` | `200 OK` (OpenAPI 3.1.0 JSON) |
-| API Documentation | `Get Scalar API Reference (HTML)` | `GET {{baseUrl}}/scalar` | `200 OK` (Scalar HTML) |
+| Trip Planning - Valid Scenarios | `1. Solo 3-Day Jaipur (Backward-Compatible 4-Field Payload)` | `POST {{baseUrl}}/trips/plan` | `200 OK` (`COMPLETED`, `rooms=1`, `vehicles=1`, `total=14250`) |
+| Trip Planning - Valid Scenarios | `2. Family 3-Day Goa (Couple + 4y Sharing -> 1 Room)` | `POST {{baseUrl}}/trips/plan` | `200 OK` (`COMPLETED`, `rooms=1`, `vehicles=1`, `total=17500`) |
+| Trip Planning - Valid Scenarios | `3. Family 3-Day Jaipur (Couple + 4y Sharing + 8y Paying -> 2 Rooms)` | `POST {{baseUrl}}/trips/plan` | `200 OK` (`COMPLETED`, `rooms=2`, `vehicles=1`, `total=24900`) |
+| Trip Planning - Valid Scenarios | `4. Family 3-Day Goa (4y with separateAccommodation=true -> 2 Rooms)` | `POST {{baseUrl}}/trips/plan` | — (live run: verifies `rooms=2`, `payingChildren=0`) |
+| Trip Planning - Valid Scenarios | `5. Group 3-Day Jaipur (5 Adults -> 3 Rooms, 2 Sedans)` | `POST {{baseUrl}}/trips/plan` | `200 OK` (`COMPLETED`, `rooms=3`, `vehicles=2`, `total=41500`) |
+| Trip Planning - Valid Scenarios | `6. 1-Day Rishikesh Day Trip (0 Nights)` | `POST {{baseUrl}}/trips/plan` | — (live run: verifies `accommodationCost=0`) |
+| Trip Planning - Valid Scenarios | `7. Unrealistic Budget Trip (STOPPED)` | `POST {{baseUrl}}/trips/plan` | — (live run: verifies `STOPPED`) |
+| Trip Planning - Validation Errors (400) | `Invalid - Zero Days` | `POST {{baseUrl}}/trips/plan` | `400 Bad Request` |
+| Trip Planning - Validation Errors (400) | `Invalid - Negative Budget` | `POST {{baseUrl}}/trips/plan` | `400 Bad Request` |
+| Trip Planning - Validation Errors (400) | `Invalid - Child Age Out of Range` | `POST {{baseUrl}}/trips/plan` | `400 Bad Request` |
+| Trip Planning - Validation Errors (400) | `Invalid - requestedRooms Below Minimum` | `POST {{baseUrl}}/trips/plan` | `400 Bad Request` |
+| API Documentation | `Get OpenAPI 3.1 Spec (JSON)` | `GET {{baseUrl}}/v3/api-docs` | OpenAPI `3.1.0` JSON (`Dynamic Trip Planner API`) |
+| API Documentation | `Get Scalar API Reference (HTML)` | `GET {{baseUrl}}/scalar` | Scalar UI HTML |
 
 ### Inline Sample Requests & Expected Responses
 
@@ -703,7 +757,10 @@ A ready-to-import Postman Collection v2.1.0 is included at:
       "destination": "Jaipur",
       "numberOfDays": 3,
       "budget": 18000,
-      "preferences": "Heritage sites, relaxed pace, vegetarian food, mid-range comfort"
+      "preferences": "Heritage sites, relaxed pace, vegetarian food, mid-range comfort",
+      "adults": null,
+      "children": null,
+      "requestedRooms": null
     },
     "research": {
       "accommodationOptions": [
@@ -711,17 +768,18 @@ A ready-to-import Postman Collection v2.1.0 is included at:
         { "id": "ACC-2", "description": "Mid-range heritage haveli near MI Road (unverified estimate)", "estimatedCostPerNight": 3500 }
       ],
       "transportOptions": [
-        { "id": "TRN-1", "description": "Auto-rickshaws and metro pass (unverified estimate)", "estimatedCostPerDay": 600 },
-        { "id": "TRN-2", "description": "Private AC cab for full-day city travel (unverified estimate)", "estimatedCostPerDay": 2000 }
+        { "id": "TRN-1", "description": "Auto-rickshaws and metro pass (unverified estimate)", "estimatedCostPerDay": 600, "maxPassengers": 3 },
+        { "id": "TRN-2", "description": "Private AC cab for full-day city travel (unverified estimate)", "estimatedCostPerDay": 2000, "maxPassengers": 4 }
       ],
       "attractions": [
-        { "id": "ATT-1", "name": "Amber Fort", "area": "Amer", "estimatedEntryCost": 100 },
-        { "id": "ATT-2", "name": "Hawa Mahal", "area": "Old City", "estimatedEntryCost": 50 },
-        { "id": "ATT-3", "name": "City Palace", "area": "Old City", "estimatedEntryCost": 300 },
-        { "id": "ATT-4", "name": "Jantar Mantar", "area": "Old City", "estimatedEntryCost": 50 },
-        { "id": "ATT-5", "name": "Nahargarh Fort", "area": "Aravalli Hills", "estimatedEntryCost": 50 }
+        { "id": "ATT-1", "name": "Amber Fort", "area": "Amer", "estimatedEntryCost": 100, "estimatedChildEntryCost": 50 },
+        { "id": "ATT-2", "name": "Hawa Mahal", "area": "Old City", "estimatedEntryCost": 50, "estimatedChildEntryCost": 25 },
+        { "id": "ATT-3", "name": "City Palace", "area": "Old City", "estimatedEntryCost": 300, "estimatedChildEntryCost": 150 },
+        { "id": "ATT-4", "name": "Jantar Mantar", "area": "Old City", "estimatedEntryCost": 50, "estimatedChildEntryCost": 25 },
+        { "id": "ATT-5", "name": "Nahargarh Fort", "area": "Aravalli Hills", "estimatedEntryCost": 50, "estimatedChildEntryCost": 25 }
       ],
       "estimatedFoodCostPerDay": 900,
+      "estimatedChildFoodCostPerDay": 450,
       "assumptions": [
         "All prices are unverified INR estimates for a single traveler.",
         "Intercity travel to and from Jaipur is excluded."
@@ -734,6 +792,8 @@ A ready-to-import Postman Collection v2.1.0 is included at:
         "attractionIds": ["ATT-1", "ATT-2", "ATT-3", "ATT-4", "ATT-5"],
         "explanation": "Selected mid-range heritage stay and private AC cab within INR 18000."
       },
+      "rooms": 1,
+      "vehicles": 1,
       "accommodationCost": 7000,
       "transportCost": 6000,
       "foodCost": 2700,
@@ -817,13 +877,30 @@ A ready-to-import Postman Collection v2.1.0 is included at:
 ```
 *(No OpenAI calls are made when validation fails. Full payloads for Goa budget re-selection, Rishikesh 1-day/0-night trip, and Kochi review-revision loop are inside the Postman collection.)*
 
+#### Sample 4: Family Trip (Couple + Under-5 Sharing Child + Older Child)
+**Request:** `POST http://localhost:8081/app/api/v1/trips/plan`
+```json
+{
+  "destination": "Jaipur",
+  "numberOfDays": 3,
+  "budget": 35000,
+  "preferences": "Kid-friendly heritage sites, relaxed pace, vegetarian food, mid-range comfort",
+  "adults": 2,
+  "children": [
+    { "age": 4, "separateAccommodation": false },
+    { "age": 8, "separateAccommodation": false }
+  ]
+}
+```
+Java computes `tripType=FAMILY`, `rooms=2` (couple + age-4 shares room 1; age-8 needs room 2), `payingChildren=1` (age 8), `nights=2`, and `vehicles=ceil(4 / transport.maxPassengers)`.
+
 ---
 
 ## 9. Troubleshooting & Operational Notes
 
 | Symptom | Cause | Resolution |
 | --- | --- | --- |
-| Startup fails on `OPENAI_API_KEY` placeholder | Environment variable is unset | Set `OPENAI_API_KEY` in shell, `.env`, or Docker `-e` before launching. |
+| Startup fails on `SPRING_AI_OPENAI_BASE_URL`, `OPENAI_API_KEY`, or `SPRING_AI_OPENAI_CHAT_MODEL` | Required environment variable is unset | Set all three in shell, IntelliJ env vars, `.env`, or Docker `-e` before launching. |
 | Startup fails on `AgentProperties` | Missing, unreadable, or blank prompt `.txt` file under `trip.agents.*` | Verify every `system-prompt` and `user-prompt` path in `application.yaml` exists and is non-blank UTF-8. |
 | `404 Not Found` on `/app/api/v1/scalar/` | Spring MVC does not match trailing slashes by default | Open `http://localhost:8081/app/api/v1/scalar` (no trailing slash). |
 | `200 OK` with `status: SUPERVISOR_ERROR` | Invalid/expired API key, network/proxy block, rate limit, or JSON conversion error on `SupervisorDecision` | Check logs for `Supervisor failed at step <N>` stack trace. |
@@ -832,4 +909,4 @@ A ready-to-import Postman Collection v2.1.0 is included at:
 | `200 OK` with `status: STEP_LIMIT_REACHED` | Workflow exhausted `trip.workflow.max-steps` without completing review | Inspect `executionTrace` in response; adjust prompt guidance or raise `trip.workflow.max-steps`. |
 | `400 Bad Request` on `/trips/plan` | Failed `validateRequest` (`destination`, `numberOfDays` not `1..14`, `budget <= 0`, `preferences > 4000`) | Fix payload; zero OpenAI tokens were used. Pass `--server.error.include-message=always` if you want the error message in JSON. |
 | High latency (tens of seconds) | Synchronous sequential LLM orchestration (9 calls typical, up to 24 at `max-steps=12`) | Expected behavior; configure HTTP client / Postman timeouts accordingly. |
-| Production hardening | No auth, no Actuator, no tests, OpenAPI/Scalar enabled by default | Add Spring Security, Actuator, integration tests, explicit HTTP timeouts/retries, and set `springdoc.api-docs.enabled=false` + `scalar.enabled=false` if docs should stay private. |
+| Production hardening | No auth, no Actuator, OpenAPI/Scalar enabled by default | Add Spring Security, Actuator, explicit HTTP timeouts/retries, and set `springdoc.api-docs.enabled=false` + `scalar.enabled=false` if docs should stay private. |

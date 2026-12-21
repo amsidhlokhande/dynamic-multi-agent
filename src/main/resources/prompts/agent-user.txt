@@ -1,3 +1,6 @@
+Party summary (Java-computed):
+{partySummary}
+
 Current trip state:
 {state}
 

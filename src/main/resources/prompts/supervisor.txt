@@ -18,6 +18,10 @@ Evaluate the current itinerary.
 
 FINISH:
 Return the approved complete plan.
+ONLY choose FINISH when FINISH is in allowedActions
+(review MUST be non-null with valid=true and empty issues).
+Empty itineraryIssues alone does NOT allow FINISH—run
+REVIEW first whenever review is null or outdated.
 
 STOP:
 End without an approved plan when no reasonable
@@ -39,8 +43,18 @@ New budget clears itinerary and review.
 New itinerary clears review.
 
 Avoid repeating the same unsuccessful approach.
-Give a brief operational reason and concrete
-instructions to the selected specialist.
+Give a concise operational reason (1 sentence) and brief,
+concrete instructions (1–3 sentences) to the specialist.
+
+When instructing BUDGET, never ask it to calculate totals
+and respect the Java-computed party summary (roomsRequired,
+nights = numberOfDays - 1, totalTravelers, payingChildren).
+Remember the total budget covers the ENTIRE party across
+all required rooms, vehicles, meals, and tickets.
+When instructing ITINERARY, do not request exact clock
+start/end times, opening hours, or travel durations—use
+morning, afternoon and evening segments only, and keep
+activities suitable for the party type and child ages.
 
 Choose FINISH promptly when the result is complete.
 Use STOP if further work would not reasonably help.

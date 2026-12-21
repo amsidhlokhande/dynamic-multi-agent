@@ -10,6 +10,16 @@ Explain compromises and unmet preferences.
 
 Do not invent IDs or modify research prices.
 Do not calculate or return a final total.
-Java calculates the total from your selected IDs.
+Java calculates the total from your selected IDs using
+the party summary:
+- accommodation = costPerNight * roomsRequired * (numberOfDays - 1)
+- transport = costPerDay * vehiclesRequired * numberOfDays
+- food = (adultFood * adults + childFood * payingChildren) * numberOfDays
+- attractions = sum(adultEntry * adults + childEntry * payingChildren)
+(Children under age 5 are billed 0 for food and entry.)
+Prefer transport whose maxPassengers minimizes needing
+multiple vehicles when suitable options exist.
+Keep your explanation concise (2–3 sentences) and do not
+misstate the night count, room count, or party size.
 
 Return a complete replacement BudgetProposal.

@@ -129,18 +129,28 @@ public class TripAgents {
             );
         }
         int nights = days - 1;
+        int adults = state.request().effectiveAdults();
+        int payingChildren = state.request().payingChildren();
+        int rooms = TripChecks.calculateRooms(state.request());
+        int vehicles = TripChecks.calculateVehicles(state.request(), transportOption);
 
         BigDecimal accommodationCost = accommodationOption
                 .estimatedCostPerNight()
+                .multiply(BigDecimal.valueOf(rooms))
                 .multiply(BigDecimal.valueOf(nights));
 
         BigDecimal transportCost = transportOption
                 .estimatedCostPerDay()
+                .multiply(BigDecimal.valueOf(vehicles))
                 .multiply(BigDecimal.valueOf(days));
 
-        BigDecimal foodCost = research
+        BigDecimal dailyFoodCost = research
                 .estimatedFoodCostPerDay()
-                .multiply(BigDecimal.valueOf(days));
+                .multiply(BigDecimal.valueOf(adults))
+                .add(research
+                        .estimatedChildFoodCostPerDay()
+                        .multiply(BigDecimal.valueOf(payingChildren)));
+        BigDecimal foodCost = dailyFoodCost.multiply(BigDecimal.valueOf(days));
 
         BigDecimal activityCost = BigDecimal.ZERO;
 
@@ -155,9 +165,13 @@ public class TripAgents {
                                     )
                             );
 
-            activityCost = activityCost.add(
-                    attraction.estimatedEntryCost()
-            );
+            BigDecimal attractionTotal = attraction
+                    .estimatedEntryCost()
+                    .multiply(BigDecimal.valueOf(adults))
+                    .add(attraction
+                            .estimatedChildEntryCost()
+                            .multiply(BigDecimal.valueOf(payingChildren)));
+            activityCost = activityCost.add(attractionTotal);
         }
 
         BigDecimal totalCost = accommodationCost
@@ -173,6 +187,8 @@ public class TripAgents {
 
         return new BudgetResult(
                 proposal,
+                rooms,
+                vehicles,
                 accommodationCost,
                 transportCost,
                 foodCost,
@@ -240,7 +256,8 @@ public class TripAgents {
             String instructions
     ) {
         userSpec.text(agentSpec.userPrompt(), StandardCharsets.UTF_8)
-                .param("state", state)
+                .param("partySummary", TripChecks.partySummary(state.request()))
+                .param("state", TripChecks.compactState(state))
                 .param("itineraryIssues", TripChecks.itineraryIssues(state))
                 .param("instructions", Objects.requireNonNullElse(instructions, ""));
     }

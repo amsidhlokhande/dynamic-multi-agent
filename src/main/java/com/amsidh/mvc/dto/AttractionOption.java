@@ -6,5 +6,6 @@ public record AttractionOption(
         String id,
         String name,
         String area,
-        BigDecimal estimatedEntryCost
+        BigDecimal estimatedEntryCost,
+        BigDecimal estimatedChildEntryCost
 ) { }

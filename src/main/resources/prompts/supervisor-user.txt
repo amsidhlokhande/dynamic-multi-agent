@@ -1,3 +1,6 @@
+Party summary (Java-computed):
+{partySummary}
+
 Current trip state:
 {state}
 
@@ -13,5 +16,6 @@ allowedActions:
 Remaining decision steps:
 {remainingSteps}
 
-Select exactly one allowed action.
+Select exactly one action strictly from allowedActions above.
+Do NOT choose FINISH unless FINISH is listed in allowedActions.
 Include a brief reason and specific instructions.

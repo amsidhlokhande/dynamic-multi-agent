@@ -5,6 +5,7 @@ import java.math.BigDecimal;
 public record TransportOption(
         String id,
         String description,
-        BigDecimal estimatedCostPerDay
+        BigDecimal estimatedCostPerDay,
+        int maxPassengers
 ) {
 }

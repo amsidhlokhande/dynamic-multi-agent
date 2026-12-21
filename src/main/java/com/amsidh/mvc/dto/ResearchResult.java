@@ -8,6 +8,7 @@ public record ResearchResult(
         List<TransportOption> transportOptions,
         List<AttractionOption> attractions,
         BigDecimal estimatedFoodCostPerDay,
+        BigDecimal estimatedChildFoodCostPerDay,
         List<String> assumptions
 ) {
 }

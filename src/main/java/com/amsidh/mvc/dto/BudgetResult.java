@@ -4,6 +4,8 @@ import java.math.BigDecimal;
 
 public record BudgetResult(
         BudgetProposal proposal,
+        int rooms,
+        int vehicles,
         BigDecimal accommodationCost,
         BigDecimal transportCost,
         BigDecimal foodCost,

@@ -8,10 +8,18 @@ budget proposal. Schedule each selected attraction
 exactly once. Do not add other attraction IDs.
 
 Describe morning, afternoon and evening activities.
+Do not include exact clock start/end times, opening
+times or exact travel times.
 Additional activities must not introduce extra costs.
+Only describe a meal as included in the accommodation
+if the selected accommodation description explicitly
+lists that meal; otherwise state it is covered by the
+daily food-cost estimate.
 Group nearby attractions where practical.
-Respect the user's requested pace.
-Do not invent opening times or exact travel times.
+Respect the user's requested pace and party composition
+(solo, couple, family with children including their ages,
+or group—keep activities age-appropriate and practical
+for the entire party).
 
 Address existing review feedback when revising.
 Return a complete replacement ItineraryResult.
