@@ -1,0 +1,47 @@
+server:
+  port: 8081
+  servlet:
+    context-path: /app/api/v1
+
+spring:
+  application:
+    name: dynamic-trip-planner
+  ai:
+    openai:
+      base-url: ${SPRING_AI_OPENAI_BASE_URL}
+      api-key: ${OPENAI_API_KEY}
+      chat:
+        model: ${SPRING_AI_OPENAI_CHAT_MODEL}
+
+# Bounds supervisor decisions, including terminal decisions.
+trip:
+  workflow:
+    max-steps: 12
+  agents:
+    research:
+      system-prompt: classpath:prompts/research.txt
+      user-prompt: classpath:prompts/agent-user.txt
+    budget:
+      system-prompt: classpath:prompts/budget.txt
+      user-prompt: classpath:prompts/agent-user.txt
+    itinerary:
+      system-prompt: classpath:prompts/itinerary.txt
+      user-prompt: classpath:prompts/agent-user.txt
+    review:
+      system-prompt: classpath:prompts/review.txt
+      user-prompt: classpath:prompts/agent-user.txt
+    supervisor:
+      system-prompt: classpath:prompts/supervisor.txt
+      user-prompt: classpath:prompts/supervisor-user.txt
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+
+scalar:
+  enabled: true
+  path: /scalar
+
+logging:
+  level:
+    com.amsidh.mvc: INFO

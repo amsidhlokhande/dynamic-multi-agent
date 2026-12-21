@@ -1,0 +1,719 @@
+{
+  "info": {
+    "name": "Dynamic Trip Planner API",
+    "_postman_id": "a7f3c9e0-4b21-4d8a-9c5e-1b2c3d4e5f60",
+    "description": "Postman collection for the Dynamic Trip Planner multi-agent Spring Boot service (Spring AI + OpenAI).\n\nBase URL defaults to http://localhost:8081/app/api/v1.\n\nNote: All trip responses are illustrative examples based on the exact Java DTO schemas and OpenAPI contract; actual LLM-generated content, IDs, prices, and execution traces will vary per run. All monetary estimates are in INR and unverified.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8081/app/api/v1",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "Trip Planning",
+      "item": [
+        {
+          "name": "1. Plan 3-Day Jaipur Trip (COMPLETED)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"destination\": \"Jaipur\",\n  \"numberOfDays\": 3,\n  \"budget\": 18000,\n  \"preferences\": \"Heritage sites, relaxed pace, vegetarian food, mid-range comfort\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/trips/plan",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "trips",
+                "plan"
+              ]
+            },
+            "description": "Standard multi-day trip planning request with a realistic INR budget that typically completes in 5 supervisor steps (RESEARCH -> BUDGET -> ITINERARY -> REVIEW -> FINISH)."
+          },
+          "response": [
+            {
+              "name": "200 OK - COMPLETED (Illustrative Example)",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"destination\": \"Jaipur\",\n  \"numberOfDays\": 3,\n  \"budget\": 18000,\n  \"preferences\": \"Heritage sites, relaxed pace, vegetarian food, mid-range comfort\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/trips/plan",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "trips",
+                    "plan"
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"status\": \"COMPLETED\",\n  \"message\": \"Estimated plan completed and reviewed. Prices and availability are unverified.\",\n  \"state\": {\n    \"request\": {\n      \"destination\": \"Jaipur\",\n      \"numberOfDays\": 3,\n      \"budget\": 18000,\n      \"preferences\": \"Heritage sites, relaxed pace, vegetarian food, mid-range comfort\"\n    },\n    \"research\": {\n      \"accommodationOptions\": [\n        {\n          \"id\": \"ACC-1\",\n          \"description\": \"Budget guesthouse near Bani Park with basic AC room (unverified estimate)\",\n          \"estimatedCostPerNight\": 1800\n        },\n        {\n          \"id\": \"ACC-2\",\n          \"description\": \"Mid-range heritage haveli near MI Road with breakfast (unverified estimate)\",\n          \"estimatedCostPerNight\": 3500\n        }\n      ],\n      \"transportOptions\": [\n        {\n          \"id\": \"TRN-1\",\n          \"description\": \"Auto-rickshaws and metro pass for local sightseeing (unverified estimate)\",\n          \"estimatedCostPerDay\": 600\n        },\n        {\n          \"id\": \"TRN-2\",\n          \"description\": \"Private AC cab for full-day city travel (unverified estimate)\",\n          \"estimatedCostPerDay\": 2000\n        }\n      ],\n      \"attractions\": [\n        {\n          \"id\": \"ATT-1\",\n          \"name\": \"Amber Fort\",\n          \"area\": \"Amer\",\n          \"estimatedEntryCost\": 100\n        },\n        {\n          \"id\": \"ATT-2\",\n          \"name\": \"Hawa Mahal\",\n          \"area\": \"Old City\",\n          \"estimatedEntryCost\": 50\n        },\n        {\n          \"id\": \"ATT-3\",\n          \"name\": \"City Palace\",\n          \"area\": \"Old City\",\n          \"estimatedEntryCost\": 300\n        },\n        {\n          \"id\": \"ATT-4\",\n          \"name\": \"Jantar Mantar\",\n          \"area\": \"Old City\",\n          \"estimatedEntryCost\": 50\n        },\n        {\n          \"id\": \"ATT-5\",\n          \"name\": \"Nahargarh Fort\",\n          \"area\": \"Aravalli Hills\",\n          \"estimatedEntryCost\": 50\n        }\n      ],\n      \"estimatedFoodCostPerDay\": 900,\n      \"assumptions\": [\n        \"All prices are unverified INR estimates for a single traveler.\",\n        \"Domestic Indian citizen entry fees assumed; peak season rates may vary.\",\n        \"Intercity travel to and from Jaipur is excluded.\"\n      ]\n    },\n    \"budget\": {\n      \"proposal\": {\n        \"accommodationId\": \"ACC-2\",\n        \"transportId\": \"TRN-2\",\n        \"attractionIds\": [\n          \"ATT-1\",\n          \"ATT-2\",\n          \"ATT-3\",\n          \"ATT-4\",\n          \"ATT-5\"\n        ],\n        \"explanation\": \"Selected mid-range heritage stay and private AC cab for relaxed pace while keeping total unverified estimates comfortably within INR 18000.\"\n      },\n      \"accommodationCost\": 7000,\n      \"transportCost\": 6000,\n      \"foodCost\": 2700,\n      \"activityCost\": 550,\n      \"totalCost\": 16250,\n      \"withinBudget\": true\n    },\n    \"itinerary\": {\n      \"days\": [\n        {\n          \"day\": 1,\n          \"attractionIds\": [\n            \"ATT-2\",\n            \"ATT-3\",\n            \"ATT-4\"\n          ],\n          \"morning\": \"Visit Hawa Mahal and take a relaxed walk through the Old City bazaars.\",\n          \"afternoon\": \"Explore City Palace and enjoy a vegetarian thali lunch nearby.\",\n          \"evening\": \"Visit Jantar Mantar and stroll back to the haveli for rest.\"\n        },\n        {\n          \"day\": 2,\n          \"attractionIds\": [\n            \"ATT-1\",\n            \"ATT-5\"\n          ],\n          \"morning\": \"Head to Amber Fort by private cab at a comfortable pace.\",\n          \"afternoon\": \"Relaxed lunch and rest back at the accommodation.\",\n          \"evening\": \"Sunset views at Nahargarh Fort followed by a vegetarian dinner.\"\n        },\n        {\n          \"day\": 3,\n          \"attractionIds\": [],\n          \"morning\": \"Leisurely breakfast and free window-shopping walk in local markets (no extra entry cost).\",\n          \"afternoon\": \"Check out and relax in a local café (covered under daily food estimate).\",\n          \"evening\": \"Wrap up the trip and prepare for onward departure.\"\n        }\n      ],\n      \"explanation\": \"Groups Old City heritage sights on Day 1, Amer/Aravalli forts on Day 2, and leaves Day 3 relaxed to honor the user's pacing preference.\"\n    },\n    \"review\": {\n      \"valid\": true,\n      \"issues\": [],\n      \"recommendations\": [\n        \"Confirm current ticket rates and opening days before travel.\",\n        \"Book the heritage haveli in advance during winter peak season.\"\n      ],\n      \"summary\": \"Plan aligns with heritage, vegetarian food, relaxed pace, and INR 18000 budget constraints (Java total: INR 16250). Prices and availability remain unverified.\"\n    }\n  },\n  \"executionTrace\": [\n    {\n      \"step\": 1,\n      \"action\": \"RESEARCH\",\n      \"reason\": \"No research options exist yet.\",\n      \"instructions\": \"Provide budget and mid-range Jaipur accommodation, transport, heritage attractions, and daily vegetarian food estimates in INR.\"\n    },\n    {\n      \"step\": 2,\n      \"action\": \"BUDGET\",\n      \"reason\": \"Research is available; select options matching preferences.\",\n      \"instructions\": \"Select mid-range comfort and relaxed transport options for Java cost calculation within INR 18000.\"\n    },\n    {\n      \"step\": 3,\n      \"action\": \"ITINERARY\",\n      \"reason\": \"Budget is within limit (16250 <= 18000); create the 3-day schedule.\",\n      \"instructions\": \"Group Old City attractions together and maintain a relaxed pace with no unsupported extra costs.\"\n    },\n    {\n      \"step\": 4,\n      \"action\": \"REVIEW\",\n      \"reason\": \"Itinerary passed Java checks; perform qualitative review.\",\n      \"instructions\": \"Check alignment with heritage, relaxed pace, vegetarian food, and selected budget options.\"\n    },\n    {\n      \"step\": 5,\n      \"action\": \"FINISH\",\n      \"reason\": \"Review approved with no unresolved issues and all checks pass.\",\n      \"instructions\": \"Return the completed plan.\"\n    }\n  ]\n}"
+            }
+          ]
+        },
+        {
+          "name": "2. Plan 2-Day Goa Trip (Over-Budget Re-selection -> COMPLETED)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"destination\": \"Goa\",\n  \"numberOfDays\": 2,\n  \"budget\": 6000,\n  \"preferences\": \"Beaches, scenic spots, budget-friendly local food, prefers private cab if affordable\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/trips/plan",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "trips",
+                "plan"
+              ]
+            },
+            "description": "Illustrates dynamic supervisor recovery: if the first BUDGET selection exceeds INR 6000 (e.g., private cab), the supervisor routes back to BUDGET to select cheaper existing options from research without fabricating lower prices."
+          },
+          "response": [
+            {
+              "name": "200 OK - COMPLETED after Budget Revision (Illustrative Example)",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"destination\": \"Goa\",\n  \"numberOfDays\": 2,\n  \"budget\": 6000,\n  \"preferences\": \"Beaches, scenic spots, budget-friendly local food, prefers private cab if affordable\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/trips/plan",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "trips",
+                    "plan"
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"status\": \"COMPLETED\",\n  \"message\": \"Estimated plan completed and reviewed. Prices and availability are unverified.\",\n  \"state\": {\n    \"request\": {\n      \"destination\": \"Goa\",\n      \"numberOfDays\": 2,\n      \"budget\": 6000,\n      \"preferences\": \"Beaches, scenic spots, budget-friendly local food, prefers private cab if affordable\"\n    },\n    \"research\": {\n      \"accommodationOptions\": [\n        {\n          \"id\": \"ACC-1\",\n          \"description\": \"Hostel dorm or basic guesthouse in North Goa (unverified estimate)\",\n          \"estimatedCostPerNight\": 1500\n        },\n        {\n          \"id\": \"ACC-2\",\n          \"description\": \"Standard 3-star beach hotel (unverified estimate)\",\n          \"estimatedCostPerNight\": 3500\n        }\n      ],\n      \"transportOptions\": [\n        {\n          \"id\": \"TRN-1\",\n          \"description\": \"Local buses and rented scooter including fuel estimate (unverified estimate)\",\n          \"estimatedCostPerDay\": 600\n        },\n        {\n          \"id\": \"TRN-2\",\n          \"description\": \"Private AC cab for sightseeing (unverified estimate)\",\n          \"estimatedCostPerDay\": 2500\n        }\n      ],\n      \"attractions\": [\n        {\n          \"id\": \"ATT-1\",\n          \"name\": \"Chapora Fort\",\n          \"area\": \"North Goa\",\n          \"estimatedEntryCost\": 0\n        },\n        {\n          \"id\": \"ATT-2\",\n          \"name\": \"Baga Beach\",\n          \"area\": \"North Goa\",\n          \"estimatedEntryCost\": 0\n        },\n        {\n          \"id\": \"ATT-3\",\n          \"name\": \"Aguada Fort\",\n          \"area\": \"Candolim\",\n          \"estimatedEntryCost\": 50\n        }\n      ],\n      \"estimatedFoodCostPerDay\": 800,\n      \"assumptions\": [\n        \"All prices are unverified INR estimates.\",\n        \"Off-peak pricing assumed; beach access is free.\",\n        \"Intercity travel to/from Goa is excluded.\"\n      ]\n    },\n    \"budget\": {\n      \"proposal\": {\n        \"accommodationId\": \"ACC-1\",\n        \"transportId\": \"TRN-1\",\n        \"attractionIds\": [\n          \"ATT-1\",\n          \"ATT-2\",\n          \"ATT-3\"\n        ],\n        \"explanation\": \"Switched from private AC cab (over budget) to scooter/local bus option already in research. Tradeoff: private cab preference is not met in order to stay within INR 6000.\"\n      },\n      \"accommodationCost\": 1500,\n      \"transportCost\": 1200,\n      \"foodCost\": 1600,\n      \"activityCost\": 50,\n      \"totalCost\": 4350,\n      \"withinBudget\": true\n    },\n    \"itinerary\": {\n      \"days\": [\n        {\n          \"day\": 1,\n          \"attractionIds\": [\n            \"ATT-1\",\n            \"ATT-2\"\n          ],\n          \"morning\": \"Travel to North Goa and visit Chapora Fort for scenic views.\",\n          \"afternoon\": \"Budget-friendly local lunch and rest.\",\n          \"evening\": \"Relax at Baga Beach until sunset.\"\n        },\n        {\n          \"day\": 2,\n          \"attractionIds\": [\n            \"ATT-3\"\n          ],\n          \"morning\": \"Ride to Candolim to visit Aguada Fort.\",\n          \"afternoon\": \"Local Goan meal and check out.\",\n          \"evening\": \"Free beach walk and prepare for departure.\"\n        }\n      ],\n      \"explanation\": \"Keeps activities nearby and avoids paid add-ons while staying within the INR 6000 budget.\"\n    },\n    \"review\": {\n      \"valid\": true,\n      \"issues\": [],\n      \"recommendations\": [\n        \"Carry a valid driving license if renting a scooter.\",\n        \"Verify seasonal guesthouse rates prior to booking.\"\n      ],\n      \"summary\": \"Revised budget plan fits within INR 6000 (Java total: INR 4350) and clearly documents the private cab tradeoff. Prices are unverified.\"\n    }\n  },\n  \"executionTrace\": [\n    {\n      \"step\": 1,\n      \"action\": \"RESEARCH\",\n      \"reason\": \"Generate Goa travel options with cheaper and more comfortable alternatives.\",\n      \"instructions\": \"Include budget guesthouses, scooter/bus vs cab, and free/low-cost beach attractions.\"\n    },\n    {\n      \"step\": 2,\n      \"action\": \"BUDGET\",\n      \"reason\": \"Attempt initial selection honoring cab preference.\",\n      \"instructions\": \"Select options matching preferences for Java cost calculation.\"\n    },\n    {\n      \"step\": 3,\n      \"action\": \"BUDGET\",\n      \"reason\": \"Initial selection (INR 8150 with private cab) exceeded INR 6000; choose cheaper existing options.\",\n      \"instructions\": \"Keep ACC-1 and switch to TRN-1 from current research; clearly explain the tradeoff.\"\n    },\n    {\n      \"step\": 4,\n      \"action\": \"ITINERARY\",\n      \"reason\": \"Revised budget is within limit (INR 4350 <= INR 6000).\",\n      \"instructions\": \"Build a 2-day plan using ATT-1, ATT-2, and ATT-3.\"\n    },\n    {\n      \"step\": 5,\n      \"action\": \"REVIEW\",\n      \"reason\": \"Itinerary passed Java validation checks.\",\n      \"instructions\": \"Verify that the cab tradeoff is clearly explained and pacing is reasonable.\"\n    },\n    {\n      \"step\": 6,\n      \"action\": \"FINISH\",\n      \"reason\": \"Approved complete plan ready.\",\n      \"instructions\": \"Return final trip response.\"\n    }\n  ]\n}"
+            }
+          ]
+        },
+        {
+          "name": "3. Plan Unrealistic Budget Trip (STOPPED)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"destination\": \"Mumbai\",\n  \"numberOfDays\": 5,\n  \"budget\": 500,\n  \"preferences\": \"Private hotel room, AC cab, fine dining, major paid attractions\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/trips/plan",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "trips",
+                "plan"
+              ]
+            },
+            "description": "Demonstrates the STOPPED terminal state when the INR budget cannot reasonably cover even the cheapest supported research options."
+          },
+          "response": [
+            {
+              "name": "200 OK - STOPPED (Illustrative Example)",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"destination\": \"Mumbai\",\n  \"numberOfDays\": 5,\n  \"budget\": 500,\n  \"preferences\": \"Private hotel room, AC cab, fine dining, major paid attractions\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/trips/plan",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "trips",
+                    "plan"
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"status\": \"STOPPED\",\n  \"message\": \"Budget of INR 500 cannot reasonably cover 4 nights of accommodation, 5 days of transport, and daily food in Mumbai.\",\n  \"state\": {\n    \"request\": {\n      \"destination\": \"Mumbai\",\n      \"numberOfDays\": 5,\n      \"budget\": 500,\n      \"preferences\": \"Private hotel room, AC cab, fine dining, major paid attractions\"\n    },\n    \"research\": {\n      \"accommodationOptions\": [\n        {\n          \"id\": \"ACC-1\",\n          \"description\": \"Budget hotel room in suburbs (unverified estimate)\",\n          \"estimatedCostPerNight\": 1800\n        }\n      ],\n      \"transportOptions\": [\n        {\n          \"id\": \"TRN-1\",\n          \"description\": \"Local train and bus pass (unverified estimate)\",\n          \"estimatedCostPerDay\": 150\n        }\n      ],\n      \"attractions\": [\n        {\n          \"id\": \"ATT-1\",\n          \"name\": \"Gateway of India\",\n          \"area\": \"Colaba\",\n          \"estimatedEntryCost\": 0\n        }\n      ],\n      \"estimatedFoodCostPerDay\": 500,\n      \"assumptions\": [\n        \"All prices are unverified INR estimates.\",\n        \"Even minimum viable private room and food estimates far exceed INR 500 for 5 days.\"\n      ]\n    },\n    \"budget\": {\n      \"proposal\": {\n        \"accommodationId\": \"ACC-1\",\n        \"transportId\": \"TRN-1\",\n        \"attractionIds\": [\n          \"ATT-1\"\n        ],\n        \"explanation\": \"Selected cheapest available options, but the request remains infeasible at INR 500.\"\n      },\n      \"accommodationCost\": 7200,\n      \"transportCost\": 750,\n      \"foodCost\": 2500,\n      \"activityCost\": 0,\n      \"totalCost\": 10450,\n      \"withinBudget\": false\n    },\n    \"itinerary\": null,\n    \"review\": null\n  },\n  \"executionTrace\": [\n    {\n      \"step\": 1,\n      \"action\": \"RESEARCH\",\n      \"reason\": \"Need baseline Mumbai cost options.\",\n      \"instructions\": \"Find lowest plausible Mumbai estimates without fabricating unrealistically low prices.\"\n    },\n    {\n      \"step\": 2,\n      \"action\": \"BUDGET\",\n      \"reason\": \"Evaluate cheapest research options via Java calculation.\",\n      \"instructions\": \"Pick lowest-cost options to confirm feasibility.\"\n    },\n    {\n      \"step\": 3,\n      \"action\": \"STOP\",\n      \"reason\": \"Budget of INR 500 cannot reasonably cover 4 nights of accommodation, 5 days of transport, and daily food in Mumbai.\",\n      \"instructions\": \"Terminate workflow without approving an infeasible plan.\"\n    }\n  ]\n}"
+            }
+          ]
+        },
+        {
+          "name": "4. Plan 1-Day Rishikesh Day Trip (0 Nights - COMPLETED)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"destination\": \"Rishikesh\",\n  \"numberOfDays\": 1,\n  \"budget\": 2500,\n  \"preferences\": \"Temples, riverside walk, vegetarian meal, no overnight stay needed\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/trips/plan",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "trips",
+                "plan"
+              ]
+            },
+            "description": "Tests the lower boundary numberOfDays=1. Java computes nights = days - 1 = 0, so accommodationCost is 0 regardless of the selected accommodation option's per-night rate."
+          },
+          "response": [
+            {
+              "name": "200 OK - COMPLETED Day Trip (Illustrative Example)",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"destination\": \"Rishikesh\",\n  \"numberOfDays\": 1,\n  \"budget\": 2500,\n  \"preferences\": \"Temples, riverside walk, vegetarian meal, no overnight stay needed\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/trips/plan",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "trips",
+                    "plan"
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"status\": \"COMPLETED\",\n  \"message\": \"Estimated plan completed and reviewed. Prices and availability are unverified.\",\n  \"state\": {\n    \"request\": {\n      \"destination\": \"Rishikesh\",\n      \"numberOfDays\": 1,\n      \"budget\": 2500,\n      \"preferences\": \"Temples, riverside walk, vegetarian meal, no overnight stay needed\"\n    },\n    \"research\": {\n      \"accommodationOptions\": [\n        {\n          \"id\": \"ACC-1\",\n          \"description\": \"Basic guesthouse (0 nights billed for 1-day trip; unverified estimate)\",\n          \"estimatedCostPerNight\": 1000\n        }\n      ],\n      \"transportOptions\": [\n        {\n          \"id\": \"TRN-1\",\n          \"description\": \"Shared e-rickshaws and walking (unverified estimate)\",\n          \"estimatedCostPerDay\": 400\n        }\n      ],\n      \"attractions\": [\n        {\n          \"id\": \"ATT-1\",\n          \"name\": \"Triveni Ghat\",\n          \"area\": \"Central Rishikesh\",\n          \"estimatedEntryCost\": 0\n        },\n        {\n          \"id\": \"ATT-2\",\n          \"name\": \"Ram Jhula & Swarg Ashram\",\n          \"area\": \"Swarg Ashram\",\n          \"estimatedEntryCost\": 0\n        }\n      ],\n      \"estimatedFoodCostPerDay\": 600,\n      \"assumptions\": [\n        \"All prices are unverified INR estimates.\",\n        \"Single-day trip requires 0 nights of accommodation.\"\n      ]\n    },\n    \"budget\": {\n      \"proposal\": {\n        \"accommodationId\": \"ACC-1\",\n        \"transportId\": \"TRN-1\",\n        \"attractionIds\": [\n          \"ATT-1\",\n          \"ATT-2\"\n        ],\n        \"explanation\": \"Single-day trip incurs 0 nights of lodging (accommodationCost = 0).\"\n      },\n      \"accommodationCost\": 0,\n      \"transportCost\": 400,\n      \"foodCost\": 600,\n      \"activityCost\": 0,\n      \"totalCost\": 1000,\n      \"withinBudget\": true\n    },\n    \"itinerary\": {\n      \"days\": [\n        {\n          \"day\": 1,\n          \"attractionIds\": [\n            \"ATT-2\",\n            \"ATT-1\"\n          ],\n          \"morning\": \"Walk around Ram Jhula and Swarg Ashram temples.\",\n          \"afternoon\": \"Vegetarian lunch near the riverfront.\",\n          \"evening\": \"Attend evening Ganga Aarti at Triveni Ghat.\"\n        }\n      ],\n      \"explanation\": \"Covers both free riverside landmarks comfortably in one day.\"\n    },\n    \"review\": {\n      \"valid\": true,\n      \"issues\": [],\n      \"recommendations\": [\n        \"Wear comfortable walking shoes and carry water.\"\n      ],\n      \"summary\": \"Fits comfortably within INR 2500 (Java total: INR 1000) with zero overnight accommodation cost.\"\n    }\n  },\n  \"executionTrace\": [\n    {\n      \"step\": 1,\n      \"action\": \"RESEARCH\",\n      \"reason\": \"Gather Rishikesh day-trip options.\",\n      \"instructions\": \"Provide low-cost local transport, riverside attractions, and vegetarian food estimate.\"\n    },\n    {\n      \"step\": 2,\n      \"action\": \"BUDGET\",\n      \"reason\": \"Calculate 1-day total in Java.\",\n      \"instructions\": \"Select suitable day-trip options from research.\"\n    },\n    {\n      \"step\": 3,\n      \"action\": \"ITINERARY\",\n      \"reason\": \"Within budget (1000 <= 2500).\",\n      \"instructions\": \"Create a single-day schedule covering selected landmarks.\"\n    },\n    {\n      \"step\": 4,\n      \"action\": \"REVIEW\",\n      \"reason\": \"Validate quality and preferences.\",\n      \"instructions\": \"Ensure day-trip pacing and free activities match request.\"\n    },\n    {\n      \"step\": 5,\n      \"action\": \"FINISH\",\n      \"reason\": \"Review approved.\",\n      \"instructions\": \"Return completed day-trip plan.\"\n    }\n  ]\n}"
+            }
+          ]
+        },
+        {
+          "name": "5. Plan 3-Day Kochi Trip (Review Revision -> COMPLETED)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"destination\": \"Kochi\",\n  \"numberOfDays\": 3,\n  \"budget\": 14000,\n  \"preferences\": \"Slow-paced cultural trip, minimal daily travel, local Kerala food, no expensive add-ons\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/trips/plan",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "trips",
+                "plan"
+              ]
+            },
+            "description": "Illustrates the self-correction loop after qualitative REVIEW fails (valid=false): supervisor routes back to ITINERARY (which clears review in TripState), then re-runs REVIEW before FINISH."
+          },
+          "response": [
+            {
+              "name": "200 OK - COMPLETED after Review Revision (Illustrative Example)",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"destination\": \"Kochi\",\n  \"numberOfDays\": 3,\n  \"budget\": 14000,\n  \"preferences\": \"Slow-paced cultural trip, minimal daily travel, local Kerala food, no expensive add-ons\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/trips/plan",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "trips",
+                    "plan"
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"status\": \"COMPLETED\",\n  \"message\": \"Estimated plan completed and reviewed. Prices and availability are unverified.\",\n  \"state\": {\n    \"request\": {\n      \"destination\": \"Kochi\",\n      \"numberOfDays\": 3,\n      \"budget\": 14000,\n      \"preferences\": \"Slow-paced cultural trip, minimal daily travel, local Kerala food, no expensive add-ons\"\n    },\n    \"research\": {\n      \"accommodationOptions\": [\n        {\n          \"id\": \"ACC-1\",\n          \"description\": \"Heritage homestay in Fort Kochi (unverified estimate)\",\n          \"estimatedCostPerNight\": 2600\n        },\n        {\n          \"id\": \"ACC-2\",\n          \"description\": \"Modern hotel near Ernakulam Junction (unverified estimate)\",\n          \"estimatedCostPerNight\": 3200\n        }\n      ],\n      \"transportOptions\": [\n        {\n          \"id\": \"TRN-1\",\n          \"description\": \"Public ferries, auto-rickshaws, and walking (unverified estimate)\",\n          \"estimatedCostPerDay\": 500\n        },\n        {\n          \"id\": \"TRN-2\",\n          \"description\": \"Private AC car for sightseeing (unverified estimate)\",\n          \"estimatedCostPerDay\": 2200\n        }\n      ],\n      \"attractions\": [\n        {\n          \"id\": \"ATT-1\",\n          \"name\": \"Chinese Fishing Nets\",\n          \"area\": \"Fort Kochi\",\n          \"estimatedEntryCost\": 0\n        },\n        {\n          \"id\": \"ATT-2\",\n          \"name\": \"St. Francis Church\",\n          \"area\": \"Fort Kochi\",\n          \"estimatedEntryCost\": 0\n        },\n        {\n          \"id\": \"ATT-3\",\n          \"name\": \"Mattancherry Palace\",\n          \"area\": \"Mattancherry\",\n          \"estimatedEntryCost\": 5\n        },\n        {\n          \"id\": \"ATT-4\",\n          \"name\": \"Paradesi Synagogue\",\n          \"area\": \"Mattancherry\",\n          \"estimatedEntryCost\": 10\n        }\n      ],\n      \"estimatedFoodCostPerDay\": 850,\n      \"assumptions\": [\n        \"All prices are unverified INR estimates for one traveler.\",\n        \"Intercity travel to and from Kochi is excluded.\"\n      ]\n    },\n    \"budget\": {\n      \"proposal\": {\n        \"accommodationId\": \"ACC-1\",\n        \"transportId\": \"TRN-1\",\n        \"attractionIds\": [\n          \"ATT-1\",\n          \"ATT-2\",\n          \"ATT-3\",\n          \"ATT-4\"\n        ],\n        \"explanation\": \"Chose Fort Kochi homestay and ferries/autos to minimize travel time and stay well under INR 14000.\"\n      },\n      \"accommodationCost\": 5200,\n      \"transportCost\": 1500,\n      \"foodCost\": 2550,\n      \"activityCost\": 15,\n      \"totalCost\": 9265,\n      \"withinBudget\": true\n    },\n    \"itinerary\": {\n      \"days\": [\n        {\n          \"day\": 1,\n          \"attractionIds\": [\n            \"ATT-1\",\n            \"ATT-2\"\n          ],\n          \"morning\": \"Slow walk around Fort Kochi waterfront and Chinese Fishing Nets.\",\n          \"afternoon\": \"Local Kerala lunch and rest at the homestay.\",\n          \"evening\": \"Visit St. Francis Church area and free coastal stroll.\"\n        },\n        {\n          \"day\": 2,\n          \"attractionIds\": [\n            \"ATT-3\",\n            \"ATT-4\"\n          ],\n          \"morning\": \"Short auto ride to Mattancherry Palace.\",\n          \"afternoon\": \"Local lunch nearby followed by Paradesi Synagogue area visit.\",\n          \"evening\": \"Return to Fort Kochi for a quiet dinner (no paid add-ons).\"\n        },\n        {\n          \"day\": 3,\n          \"attractionIds\": [],\n          \"morning\": \"Relaxed breakfast and unhurried neighborhood walk.\",\n          \"afternoon\": \"Check out and enjoy a local cafe meal within daily food budget.\",\n          \"evening\": \"Prepare for onward departure.\"\n        }\n      ],\n      \"explanation\": \"Revised to group Fort Kochi sites on Day 1 and Mattancherry sites on Day 2, removing earlier cross-area backtracking and unbudgeted boat-tour mention.\"\n    },\n    \"review\": {\n      \"valid\": true,\n      \"issues\": [],\n      \"recommendations\": [\n        \"Verify palace and synagogue visiting days before travel.\"\n      ],\n      \"summary\": \"Revised plan respects slow pacing, groups nearby sights, avoids extra paid add-ons, and fits INR 14000 (Java total: INR 9265). Prices are unverified.\"\n    }\n  },\n  \"executionTrace\": [\n    {\n      \"step\": 1,\n      \"action\": \"RESEARCH\",\n      \"reason\": \"No research options exist yet.\",\n      \"instructions\": \"Provide Kochi homestay/hotel, transport, cultural sights, and local food estimates in INR.\"\n    },\n    {\n      \"step\": 2,\n      \"action\": \"BUDGET\",\n      \"reason\": \"Research is available.\",\n      \"instructions\": \"Pick Fort Kochi base and low-cost transport within INR 14000.\"\n    },\n    {\n      \"step\": 3,\n      \"action\": \"ITINERARY\",\n      \"reason\": \"Budget is within limit (9265 <= 14000).\",\n      \"instructions\": \"Create a slow-paced 3-day schedule covering ATT-1..ATT-4.\"\n    },\n    {\n      \"step\": 4,\n      \"action\": \"REVIEW\",\n      \"reason\": \"Itinerary passed Java structural checks.\",\n      \"instructions\": \"Check pacing, geographic grouping, and unsupported extra costs.\"\n    },\n    {\n      \"step\": 5,\n      \"action\": \"ITINERARY\",\n      \"reason\": \"Review flagged Day 1 backtracking and an unbudgeted sunset cruise mention.\",\n      \"instructions\": \"Group Fort Kochi sites on Day 1, Mattancherry on Day 2, leave Day 3 relaxed, and remove any paid add-ons.\"\n    },\n    {\n      \"step\": 6,\n      \"action\": \"REVIEW\",\n      \"reason\": \"Revised itinerary passed Java checks; previous review was cleared by TripState.withItinerary().\",\n      \"instructions\": \"Re-verify pacing and absence of extra paid activities.\"\n    },\n    {\n      \"step\": 7,\n      \"action\": \"FINISH\",\n      \"reason\": \"Review approved with empty issues list.\",\n      \"instructions\": \"Return completed plan.\"\n    }\n  ]\n}"
+            }
+          ]
+        },
+        {
+          "name": "6. Invalid Request - Zero Days (400 Bad Request)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"destination\": \"Jaipur\",\n  \"numberOfDays\": 0,\n  \"budget\": 10000,\n  \"preferences\": \"Sightseeing\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/trips/plan",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "trips",
+                "plan"
+              ]
+            },
+            "description": "Triggers request validation failure before any LLM call is made (numberOfDays must be 1..14)."
+          },
+          "response": [
+            {
+              "name": "400 Bad Request",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"destination\": \"Jaipur\",\n  \"numberOfDays\": 0,\n  \"budget\": 10000,\n  \"preferences\": \"Sightseeing\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/trips/plan",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "trips",
+                    "plan"
+                  ]
+                }
+              },
+              "status": "Bad Request",
+              "code": 400,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"timestamp\": \"2026-12-20T19:45:00.000Z\",\n  \"status\": 400,\n  \"error\": \"Bad Request\",\n  \"path\": \"/app/api/v1/trips/plan\"\n}"
+            }
+          ]
+        },
+        {
+          "name": "7. Invalid Request - Negative Budget (400 Bad Request)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"destination\": \"Manali\",\n  \"numberOfDays\": 4,\n  \"budget\": -5000,\n  \"preferences\": \"Mountains\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/trips/plan",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "trips",
+                "plan"
+              ]
+            },
+            "description": "Triggers request validation failure before any LLM call (budget must be > 0)."
+          },
+          "response": [
+            {
+              "name": "400 Bad Request",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"destination\": \"Manali\",\n  \"numberOfDays\": 4,\n  \"budget\": -5000,\n  \"preferences\": \"Mountains\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/trips/plan",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "trips",
+                    "plan"
+                  ]
+                }
+              },
+              "status": "Bad Request",
+              "code": 400,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"timestamp\": \"2026-12-20T19:45:00.000Z\",\n  \"status\": 400,\n  \"error\": \"Bad Request\",\n  \"path\": \"/app/api/v1/trips/plan\"\n}"
+            }
+          ]
+        },
+        {
+          "name": "8. Invalid Request - Blank Destination (400 Bad Request)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"destination\": \"   \",\n  \"numberOfDays\": 3,\n  \"budget\": 12000,\n  \"preferences\": \"Museums\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/trips/plan",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "trips",
+                "plan"
+              ]
+            },
+            "description": "Triggers request validation failure before any LLM call (destination must be nonblank and <= 200 chars)."
+          },
+          "response": [
+            {
+              "name": "400 Bad Request",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"destination\": \"   \",\n  \"numberOfDays\": 3,\n  \"budget\": 12000,\n  \"preferences\": \"Museums\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/trips/plan",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "trips",
+                    "plan"
+                  ]
+                }
+              },
+              "status": "Bad Request",
+              "code": 400,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"timestamp\": \"2026-12-20T19:45:00.000Z\",\n  \"status\": 400,\n  \"error\": \"Bad Request\",\n  \"path\": \"/app/api/v1/trips/plan\"\n}"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "API Documentation",
+      "item": [
+        {
+          "name": "Get OpenAPI 3.1 Spec (JSON)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v3/api-docs",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v3",
+                "api-docs"
+              ]
+            },
+            "description": "Returns the generated OpenAPI 3.1.0 specification JSON from springdoc-openapi."
+          },
+          "response": [
+            {
+              "name": "200 OK - OpenAPI JSON (Summary)",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/v3/api-docs",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "v3",
+                    "api-docs"
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"openapi\": \"3.1.0\",\n  \"info\": {\n    \"title\": \"OpenAPI definition\",\n    \"version\": \"v0\"\n  },\n  \"servers\": [\n    {\n      \"url\": \"http://localhost:8081/app/api/v1\",\n      \"description\": \"Generated server url\"\n    }\n  ],\n  \"paths\": {\n    \"/trips/plan\": {\n      \"post\": {\n        \"tags\": [\"trip-controller\"],\n        \"operationId\": \"plan\",\n        \"requestBody\": {\n          \"content\": {\n            \"application/json\": {\n              \"schema\": {\n                \"$ref\": \"#/components/schemas/TripRequest\"\n              }\n            }\n          },\n          \"required\": true\n        },\n        \"responses\": {\n          \"200\": {\n            \"description\": \"OK\",\n            \"content\": {\n              \"*/*\": {\n                \"schema\": {\n                  \"$ref\": \"#/components/schemas/TripResponse\"\n                }\n              }\n            }\n          }\n        }\n      }\n    }\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Get Scalar API Reference (HTML)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/scalar",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "scalar"
+              ]
+            },
+            "description": "Serves the interactive Scalar API Reference UI. Open this URL in a browser (without a trailing slash; /scalar/ returns 404)."
+          },
+          "response": [
+            {
+              "name": "200 OK - Scalar HTML",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/scalar",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "scalar"
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "html",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "text/html"
+                }
+              ],
+              "body": "<!doctype html>\n<html>\n  <head>\n    <title>Scalar API Reference</title>\n    <meta charset=\"utf-8\" />\n    <meta content=\"width=device-width, initial-scale=1\" name=\"viewport\" />\n  </head>\n  <body>\n    <div id=\"app\"></div>\n    <script src=\"/app/api/v1/scalar/scalar.js\"></script>\n    <script>\n      Scalar.createApiReference('#app', {\"layout\":\"modern\",\"theme\":\"default\",\"url\":\"http://localhost:8081/app/api/v1/v3/api-docs\"})\n    </script>\n  </body>\n</html>"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

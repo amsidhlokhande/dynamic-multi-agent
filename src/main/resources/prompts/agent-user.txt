@@ -1,0 +1,11 @@
+Current trip state:
+{state}
+
+Java itinerary-validation issues:
+{itineraryIssues}
+
+Supervisor instructions:
+{instructions}
+
+Produce the complete structured output for your role.
+All prices must be identified as unverified estimates.

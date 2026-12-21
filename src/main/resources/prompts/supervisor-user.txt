@@ -1,0 +1,17 @@
+Current trip state:
+{state}
+
+Java itinerary-validation issues:
+{itineraryIssues}
+
+Execution history:
+{history}
+
+allowedActions:
+{allowedActions}
+
+Remaining decision steps:
+{remainingSteps}
+
+Select exactly one allowed action.
+Include a brief reason and specific instructions.
