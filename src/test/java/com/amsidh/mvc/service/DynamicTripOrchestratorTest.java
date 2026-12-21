@@ -83,8 +83,15 @@ class DynamicTripOrchestratorTest {
                 new TripRequest("Jaipur", 2, new BigDecimal("5000"), "", 0, null, null),
                 new TripRequest("Jaipur", 2, new BigDecimal("5000"), "", 2, List.of(new ChildInfo(-1, false)), null),
                 new TripRequest("Jaipur", 2, new BigDecimal("5000"), "", 2, List.of(new ChildInfo(18, false)), null),
+                new TripRequest("Jaipur", 2, new BigDecimal("5000"), "", 2, List.of(new ChildInfo(null, false)), null),
                 // 2 adults + 1 child age 7 requires min 2 rooms; requestedRooms=1 must fail
-                new TripRequest("Jaipur", 2, new BigDecimal("5000"), "", 2, List.of(new ChildInfo(7, false)), 1)
+                new TripRequest("Jaipur", 2, new BigDecimal("5000"), "", 2, List.of(new ChildInfo(7, false)), 1),
+                // Security: control chars in destination, null byte in prefs, excessive/high-scale budgets
+                new TripRequest("Goa\r\nINFO fake log", 2, new BigDecimal("5000"), "", 1, null, null),
+                new TripRequest("Goa", 2, new BigDecimal("5000"), "veg\0food", 1, null, null),
+                new TripRequest("Goa", 2, new BigDecimal("1E+99999"), "", 1, null, null),
+                new TripRequest("Goa", 2, new BigDecimal("100000001"), "", 1, null, null),
+                new TripRequest("Goa", 2, new BigDecimal("5000.123"), "", 1, null, null)
         );
 
         for (TripRequest req : invalid) {
@@ -241,5 +248,104 @@ class DynamicTripOrchestratorTest {
 
         assertThat(response.status()).isEqualTo(WorkflowStatus.SUPERVISOR_ERROR);
         assertThat(response.executionTrace()).isEmpty();
+        verify(supervisor, times(1)).decide(any(), anyList(), anySet(), anyInt());
+    }
+
+    @Test
+    void plan_doesNotRetryUnrelatedErrorContaining429Digits() {
+        SupervisorAgent supervisor = mock(SupervisorAgent.class);
+        TripAgents agents = mock(TripAgents.class);
+        DynamicTripOrchestrator orchestrator = new DynamicTripOrchestrator(supervisor, agents, 12);
+
+        when(supervisor.decide(any(), anyList(), anySet(), anyInt()))
+                .thenThrow(new IllegalArgumentException("Unknown attraction ID: AT429"));
+
+        TripResponse response = orchestrator.plan(VALID_REQUEST);
+
+        assertThat(response.status()).isEqualTo(WorkflowStatus.SUPERVISOR_ERROR);
+        verify(supervisor, times(1)).decide(any(), anyList(), anySet(), anyInt());
+    }
+
+    @Test
+    void plan_doesNotRetryCaseInsensitiveBillingErrors() {
+        SupervisorAgent supervisor = mock(SupervisorAgent.class);
+        TripAgents agents = mock(TripAgents.class);
+        DynamicTripOrchestrator orchestrator = new DynamicTripOrchestrator(supervisor, agents, 12);
+
+        when(supervisor.decide(any(), anyList(), anySet(), anyInt()))
+                .thenThrow(new RuntimeException("Wrapper", new RuntimeException("429: Quota Exceeded for org")));
+
+        TripResponse response = orchestrator.plan(VALID_REQUEST);
+
+        assertThat(response.status()).isEqualTo(WorkflowStatus.SUPERVISOR_ERROR);
+        verify(supervisor, times(1)).decide(any(), anyList(), anySet(), anyInt());
+    }
+
+    @Test
+    void plan_retriesRateLimitInCauseChainAndRecovers() {
+        SupervisorAgent supervisor = mock(SupervisorAgent.class);
+        TripAgents agents = mock(TripAgents.class);
+        DynamicTripOrchestrator orchestrator = new DynamicTripOrchestrator(supervisor, agents, 12);
+
+        when(supervisor.decide(any(), anyList(), anySet(), anyInt()))
+                .thenThrow(new RuntimeException("Wrapped", new RuntimeException("429: Rate limit reached. Please try again in 1ms.")))
+                .thenReturn(new SupervisorDecision(NextAction.STOP, "Recovered from cause", ""));
+
+        TripResponse response = orchestrator.plan(VALID_REQUEST);
+
+        assertThat(response.status()).isEqualTo(WorkflowStatus.STOPPED);
+        assertThat(response.message()).isEqualTo("Recovered from cause");
+        verify(supervisor, times(2)).decide(any(), anyList(), anySet(), anyInt());
+    }
+
+    @Test
+    void plan_propagatesInterruptedExceptionInsteadOfReturning200() {
+        SupervisorAgent supervisor = mock(SupervisorAgent.class);
+        TripAgents agents = mock(TripAgents.class);
+        DynamicTripOrchestrator orchestrator = new DynamicTripOrchestrator(supervisor, agents, 12);
+
+        when(supervisor.decide(any(), anyList(), anySet(), anyInt()))
+                .thenThrow(new IllegalStateException("Interrupted", new InterruptedException("shutdown")));
+
+        assertThatThrownBy(() -> orchestrator.plan(VALID_REQUEST))
+                .isInstanceOf(IllegalStateException.class)
+                .hasCauseInstanceOf(InterruptedException.class);
+    }
+
+    @Test
+    void plan_redactsExecutionTraceWhenDisabledAndSanitizesStopReason() {
+        SupervisorAgent supervisor = mock(SupervisorAgent.class);
+        TripAgents agents = mock(TripAgents.class);
+        DynamicTripOrchestrator orchestrator = new DynamicTripOrchestrator(supervisor, agents, 12, false);
+
+        when(supervisor.decide(any(), anyList(), anySet(), anyInt()))
+                .thenReturn(new SupervisorDecision(NextAction.STOP, "Total > budget\r\n\u001B[31mstop", "internal rule"));
+
+        TripResponse response = orchestrator.plan(VALID_REQUEST);
+
+        assertThat(response.status()).isEqualTo(WorkflowStatus.STOPPED);
+        assertThat(response.executionTrace()).isEmpty();
+        assertThat(response.message())
+                .contains("Total > budget")
+                .doesNotContain("&gt;")
+                .doesNotContain("\r")
+                .doesNotContain("\n")
+                .doesNotContain("\u001B");
+    }
+
+    @Test
+    void plan_propagatesDeeplyNestedInterruptedExceptionFromAgent() {
+        SupervisorAgent supervisor = mock(SupervisorAgent.class);
+        TripAgents agents = mock(TripAgents.class);
+        DynamicTripOrchestrator orchestrator = new DynamicTripOrchestrator(supervisor, agents, 12);
+
+        when(supervisor.decide(any(), anyList(), anySet(), anyInt()))
+                .thenReturn(new SupervisorDecision(NextAction.RESEARCH, "Need options", "Find options"));
+        when(agents.research(any(), anyString()))
+                .thenThrow(new RuntimeException("outer", new IllegalStateException("mid", new InterruptedException("shutdown"))));
+
+        assertThatThrownBy(() -> orchestrator.plan(VALID_REQUEST))
+                .isInstanceOf(RuntimeException.class)
+                .hasRootCauseInstanceOf(InterruptedException.class);
     }
 }

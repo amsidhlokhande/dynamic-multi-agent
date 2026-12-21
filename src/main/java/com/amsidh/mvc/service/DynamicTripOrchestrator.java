@@ -4,6 +4,7 @@ import com.amsidh.mvc.dto.*;
 import com.amsidh.mvc.util.TripChecks;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
@@ -26,19 +27,34 @@ public class DynamicTripOrchestrator {
     private static final int MAX_TRANSIENT_RETRIES = 2;
     private static final long DEFAULT_RATE_LIMIT_WAIT_MS = 3_000L;
     private static final long MAX_RATE_LIMIT_WAIT_MS = 20_000L;
+    private static final Pattern RETRY_AFTER_MIN_SEC =
+            Pattern.compile("try again in\\s+(\\d+)m(?:\\s*(\\d+(?:\\.\\d+)?)s)?", Pattern.CASE_INSENSITIVE);
     private static final Pattern RETRY_AFTER_SECONDS =
             Pattern.compile("try again in\\s+(\\d+(?:\\.\\d+)?)s", Pattern.CASE_INSENSITIVE);
     private static final Pattern RETRY_AFTER_MS =
             Pattern.compile("try again in\\s+(\\d+(?:\\.\\d+)?)ms", Pattern.CASE_INSENSITIVE);
+    private static final Pattern HTTP_429_STATUS =
+            Pattern.compile("(?:^|\\bHTTP\\s*)429\\s*:", Pattern.CASE_INSENSITIVE);
 
     private final SupervisorAgent supervisor;
     private final TripAgents agents;
     private final int maxSteps;
+    private final boolean includeExecutionTrace;
 
     public DynamicTripOrchestrator(
             SupervisorAgent supervisor,
             TripAgents agents,
-            @Value("${trip.workflow.max-steps:12}") int maxSteps
+            int maxSteps
+    ) {
+        this(supervisor, agents, maxSteps, true);
+    }
+
+    @Autowired
+    public DynamicTripOrchestrator(
+            SupervisorAgent supervisor,
+            TripAgents agents,
+            @Value("${trip.workflow.max-steps:12}") int maxSteps,
+            @Value("${trip.api.include-execution-trace:true}") boolean includeExecutionTrace
     ) {
         if (maxSteps < 1) {
             throw new IllegalArgumentException(
@@ -49,6 +65,7 @@ public class DynamicTripOrchestrator {
         this.supervisor = supervisor;
         this.agents = agents;
         this.maxSteps = maxSteps;
+        this.includeExecutionTrace = includeExecutionTrace;
     }
 
     public TripResponse plan(TripRequest request) {
@@ -60,7 +77,7 @@ public class DynamicTripOrchestrator {
 
         log.info(
                 "Workflow started: destination={}, days={}, budget={}, {}",
-                request.destination(),
+                TripChecks.sanitizeForLog(request.destination()),
                 request.numberOfDays(),
                 request.budget(),
                 TripChecks.partySummary(request)
@@ -86,6 +103,9 @@ public class DynamicTripOrchestrator {
                         "Supervisor step " + step
                 );
             } catch (RuntimeException exception) {
+                if (Thread.currentThread().isInterrupted() || hasInterruptedCause(exception)) {
+                    throw exception;
+                }
                 log.error(
                         "Supervisor failed at step {}",
                         step,
@@ -104,7 +124,7 @@ public class DynamicTripOrchestrator {
                 log.warn(
                         "Invalid supervisor decision at step {}: {}",
                         step,
-                        decision
+                        TripChecks.sanitizeForLog(decision)
                 );
 
                 return response(
@@ -126,8 +146,8 @@ public class DynamicTripOrchestrator {
                     "Step {}: action={}, reason={}, instructions={}",
                     step,
                     decision.action(),
-                    decision.reason(),
-                    decision.instructions()
+                    TripChecks.sanitizeForLog(decision.reason()),
+                    TripChecks.sanitizeForLog(decision.instructions())
             );
 
             long started = System.nanoTime();
@@ -191,7 +211,7 @@ public class DynamicTripOrchestrator {
 
                         log.info(
                                 "Itinerary validation issues: {}",
-                                TripChecks.itineraryIssues(state)
+                                TripChecks.sanitizeForLog(TripChecks.itineraryIssues(state))
                         );
                     }
 
@@ -209,7 +229,7 @@ public class DynamicTripOrchestrator {
                         log.info(
                                 "Review valid={}, issues={}",
                                 review.valid(),
-                                review.issues()
+                                TripChecks.sanitizeForLog(review.issues())
                         );
                     }
 
@@ -226,13 +246,16 @@ public class DynamicTripOrchestrator {
                     case STOP -> {
                         return response(
                                 WorkflowStatus.STOPPED,
-                                decision.reason(),
+                                TripChecks.sanitizeForLog(decision.reason()),
                                 state,
                                 history
                         );
                     }
                 }
             } catch (RuntimeException exception) {
+                if (Thread.currentThread().isInterrupted() || hasInterruptedCause(exception)) {
+                    throw exception;
+                }
                 log.error(
                         "Action {} failed at step {}",
                         decision.action(),
@@ -317,16 +340,19 @@ public class DynamicTripOrchestrator {
                 || request.destination() == null
                 || request.destination().isBlank()
                 || request.destination().length() > 200
+                || TripChecks.containsControlChars(request.destination())
                 || request.numberOfDays() < 1
                 || request.numberOfDays() > 14
-                || request.budget() == null
-                || request.budget().signum() <= 0
+                || !TripChecks.isWithinMonetaryBounds(request.budget(), false)
                 || (request.preferences() != null
-                && request.preferences().length() > 4000)) {
+                && (request.preferences().length() > 4000
+                || request.preferences().indexOf('\0') >= 0))) {
             throw new ResponseStatusException(
                     BAD_REQUEST,
-                    "Provide a destination, 1–14 days, a positive INR budget "
-                            + "and preferences of at most 4000 characters."
+                    "Provide a valid destination (no control characters, max 200 chars), "
+                            + "1–14 days, a positive INR budget up to "
+                            + TripChecks.MAX_MONETARY_AMOUNT
+                            + " (max 2 decimals), and preferences of at most 4000 characters."
             );
         }
 
@@ -346,10 +372,10 @@ public class DynamicTripOrchestrator {
             );
         }
         for (ChildInfo child : children) {
-            if (child == null || child.age() < 0 || child.age() > 17) {
+            if (child == null || child.age() == null || child.age() < 0 || child.age() > 17) {
                 throw new ResponseStatusException(
                         BAD_REQUEST,
-                        "Each child must be specified with an age between 0 and 17."
+                        "Each child must specify an age between 0 and 17."
                 );
             }
         }
@@ -379,7 +405,7 @@ public class DynamicTripOrchestrator {
                     throw ex;
                 }
                 attempt++;
-                long waitMs = rateLimited ? parseRateLimitWaitMs(ex.getMessage()) : 250L;
+                long waitMs = rateLimited ? parseRateLimitWaitMs(ex) : 250L;
                 log.warn(
                         "{} failed ({}); retrying attempt {}/{} in {} ms",
                         label,
@@ -394,14 +420,25 @@ public class DynamicTripOrchestrator {
     }
 
     private boolean isRateLimitException(Throwable ex) {
+        // First pass: never retry hard billing/quota exhaustion anywhere in the cause chain.
         for (Throwable current = ex; current != null; current = current.getCause()) {
             String msg = current.getMessage();
-            if (msg != null && (msg.contains("no credits remaining") || msg.contains("insufficient_quota"))) {
-                return false;
+            if (msg != null) {
+                String lower = msg.toLowerCase(java.util.Locale.ROOT);
+                if (lower.contains("no credits remaining")
+                        || lower.contains("insufficient_quota")
+                        || lower.contains("billing_not_active")
+                        || lower.contains("quota exceeded")) {
+                    return false;
+                }
             }
+        }
+        for (Throwable current = ex; current != null; current = current.getCause()) {
             String name = current.getClass().getSimpleName();
+            String msg = current.getMessage();
             if ("RateLimitException".equals(name)
-                    || (msg != null && (msg.contains("429") || msg.contains("Rate limit reached")))) {
+                    || (msg != null && (HTTP_429_STATUS.matcher(msg).find()
+                    || msg.toLowerCase(java.util.Locale.ROOT).contains("rate limit reached")))) {
                 return true;
             }
         }
@@ -420,21 +457,40 @@ public class DynamicTripOrchestrator {
         return false;
     }
 
-    private long parseRateLimitWaitMs(String message) {
-        if (message == null) {
-            return DEFAULT_RATE_LIMIT_WAIT_MS;
-        }
-        Matcher msMatcher = RETRY_AFTER_MS.matcher(message);
-        if (msMatcher.find()) {
-            long parsed = (long) Math.ceil(Double.parseDouble(msMatcher.group(1))) + 500L;
-            return Math.clamp(parsed, 500L, MAX_RATE_LIMIT_WAIT_MS);
-        }
-        Matcher secMatcher = RETRY_AFTER_SECONDS.matcher(message);
-        if (secMatcher.find()) {
-            long parsed = (long) Math.ceil(Double.parseDouble(secMatcher.group(1)) * 1000.0) + 500L;
-            return Math.clamp(parsed, 500L, MAX_RATE_LIMIT_WAIT_MS);
+    private long parseRateLimitWaitMs(Throwable ex) {
+        for (Throwable current = ex; current != null; current = current.getCause()) {
+            String message = current.getMessage();
+            if (message == null) {
+                continue;
+            }
+            Matcher minSecMatcher = RETRY_AFTER_MIN_SEC.matcher(message);
+            if (minSecMatcher.find()) {
+                double minutes = Double.parseDouble(minSecMatcher.group(1));
+                double seconds = minSecMatcher.group(2) == null ? 0.0 : Double.parseDouble(minSecMatcher.group(2));
+                long parsed = (long) Math.ceil((minutes * 60.0 + seconds) * 1000.0) + 500L;
+                return Math.clamp(parsed, 500L, MAX_RATE_LIMIT_WAIT_MS);
+            }
+            Matcher msMatcher = RETRY_AFTER_MS.matcher(message);
+            if (msMatcher.find()) {
+                long parsed = (long) Math.ceil(Double.parseDouble(msMatcher.group(1))) + 500L;
+                return Math.clamp(parsed, 500L, MAX_RATE_LIMIT_WAIT_MS);
+            }
+            Matcher secMatcher = RETRY_AFTER_SECONDS.matcher(message);
+            if (secMatcher.find()) {
+                long parsed = (long) Math.ceil(Double.parseDouble(secMatcher.group(1)) * 1000.0) + 500L;
+                return Math.clamp(parsed, 500L, MAX_RATE_LIMIT_WAIT_MS);
+            }
         }
         return DEFAULT_RATE_LIMIT_WAIT_MS;
+    }
+
+    private static boolean hasInterruptedCause(Throwable ex) {
+        for (Throwable current = ex; current != null; current = current.getCause()) {
+            if (current instanceof InterruptedException) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private void sleepQuietly(long waitMs) {
@@ -458,7 +514,7 @@ public class DynamicTripOrchestrator {
                 status,
                 message,
                 state,
-                List.copyOf(history)
+                includeExecutionTrace ? List.copyOf(history) : List.of()
         );
     }
 }

@@ -1,0 +1,6 @@
+# Local development profile: activate with SPRING_PROFILES_ACTIVE=dev
+trip:
+  api:
+    include-execution-trace: true
+  security:
+    require-api-key: false

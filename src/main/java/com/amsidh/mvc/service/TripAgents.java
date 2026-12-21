@@ -108,7 +108,7 @@ public class TripAgents {
                         .findFirst()
                         .orElseThrow(() -> new IllegalArgumentException(
                                 "Unknown accommodation ID: "
-                                        + proposal.accommodationId()
+                                        + TripChecks.sanitizeForLog(proposal.accommodationId())
                         ));
 
         TransportOption transportOption =
@@ -119,7 +119,7 @@ public class TripAgents {
                         .findFirst()
                         .orElseThrow(() -> new IllegalArgumentException(
                                 "Unknown transport ID: "
-                                        + proposal.transportId()
+                                        + TripChecks.sanitizeForLog(proposal.transportId())
                         ));
 
         int days = state.request().numberOfDays();
@@ -161,7 +161,7 @@ public class TripAgents {
                             .findFirst()
                             .orElseThrow(() ->
                                     new IllegalArgumentException(
-                                            "Unknown attraction ID: " + id
+                                            "Unknown attraction ID: " + TripChecks.sanitizeForLog(id)
                                     )
                             );
 
@@ -259,7 +259,7 @@ public class TripAgents {
                 .param("partySummary", TripChecks.partySummary(state.request()))
                 .param("state", TripChecks.compactState(state))
                 .param("itineraryIssues", TripChecks.itineraryIssues(state))
-                .param("instructions", Objects.requireNonNullElse(instructions, ""));
+                .param("instructions", TripChecks.sanitizeForPrompt(instructions, 1000));
     }
 
     private <T> T required(T result) {

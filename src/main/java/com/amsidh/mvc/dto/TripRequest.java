@@ -36,7 +36,7 @@ public record TripRequest(
 
     public int payingChildren() {
         return (int) effectiveChildren().stream()
-                .filter(child -> child != null && child.age() >= 5)
+                .filter(child -> child != null && child.age() != null && child.age() >= 5)
                 .count();
     }
 

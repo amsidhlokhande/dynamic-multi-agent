@@ -4,10 +4,9 @@ import com.amsidh.mvc.config.AgentProperties;
 import com.amsidh.mvc.dto.*;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.chat.client.ChatClient;
-import org.springframework.core.io.ByteArrayResource;
+import org.springframework.core.io.ClassPathResource;
 
 import java.math.BigDecimal;
-import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.function.Consumer;
 
@@ -20,7 +19,7 @@ import static org.mockito.Mockito.when;
 class TripAgentsTest {
 
     private static AgentProperties dummyProperties() {
-        ByteArrayResource prompt = new ByteArrayResource("prompt".getBytes(StandardCharsets.UTF_8));
+        ClassPathResource prompt = new ClassPathResource("prompts/agent-user.txt");
         AgentProperties.AgentSpec spec = new AgentProperties.AgentSpec(prompt, prompt);
         return new AgentProperties(spec, spec, spec, spec, spec);
     }

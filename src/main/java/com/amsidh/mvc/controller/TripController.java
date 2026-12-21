@@ -53,7 +53,22 @@ public class TripController {
             ),
             @ApiResponse(
                     responseCode = "400",
-                    description = "Invalid trip request (destination, 1–14 days, positive INR budget, or preferences > 4000 chars)",
+                    description = "Invalid trip request (destination, 1–14 days, positive INR budget <= 100000000, or preferences > 4000 chars)",
+                    content = @Content
+            ),
+            @ApiResponse(
+                    responseCode = "401",
+                    description = "Missing or invalid X-API-Key header (when API key authentication is enabled)",
+                    content = @Content
+            ),
+            @ApiResponse(
+                    responseCode = "413",
+                    description = "Request body exceeds maximum allowed size",
+                    content = @Content
+            ),
+            @ApiResponse(
+                    responseCode = "429",
+                    description = "Rate limit or concurrency limit exceeded",
                     content = @Content
             )
     })
