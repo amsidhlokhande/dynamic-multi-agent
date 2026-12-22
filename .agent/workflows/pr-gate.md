@@ -3,8 +3,8 @@ agent: "agent"
 description: Run stack-agnostic code gatekeeper (DIFF, BRANCH <base>, or FULL repo audit)
 ---
 1. **MODE SELECTION** (default to `DIFF` unless specified):
-   - **`DIFF` (Default):** Run `git diff main...HEAD -U5 -- ':!*.lock' ':!package-lock.json' ':!*.svg' ':!*.min.*'` (or `git diff --staged -U5` for staged-only changes). Scope strictly to the diff. Max **5** real issues.
-   - **`BRANCH <base-branch>` (Compare Current vs Given Branch):** Run `git diff <base-branch>...HEAD -U5 -- ':!*.lock' ':!package-lock.json' ':!*.svg' ':!*.min.*'` (run `git fetch origin <base-branch>` first only if the branch is not found locally). Scope strictly to the newly added/changed code in the current branch (`HEAD`) relative to `<base-branch>`. Max **5** real issues.
+   - **`DIFF` (Default):** Run `git --no-pager diff main...HEAD -U5 -- ":!*.lock" ":!package-lock.json" ":!*.svg" ":!*.min.*"` (or `git --no-pager diff --staged -U5` for staged-only changes). Scope strictly to the diff. Max **5** real issues.
+   - **`BRANCH <base-branch>` (Compare Current vs Given Branch):** Run `git --no-pager diff <base-branch>...HEAD -U5 -- ":!*.lock" ":!package-lock.json" ":!*.svg" ":!*.min.*"` (run `git fetch origin <base-branch>` first only if the branch is not found locally). Scope strictly to the newly added/changed code in the current branch (`HEAD`) relative to `<base-branch>`. Max **5** real issues.
    - **`FULL` (Repo Audit):** Inspect dependency manifests (`pom.xml`, `build.gradle`, `pyproject.toml`, `requirements.txt`, `package.json`), lockfiles, `Dockerfile`, CI configs, app configs, key source files, and any scanner output (`trivy`, `pip-audit`, `mvn dependency:tree`) if present. Max **10** prioritized issues.
 2. Act as a Staff Engineer, AppSec Lead & SRE performing a production gate. Ignore style and naming nitpicks.
 3. **CHECKS** (apply only what is relevant to files/languages in scope):
