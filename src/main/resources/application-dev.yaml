@@ -1,6 +1,23 @@
 # Local development profile: activate with SPRING_PROFILES_ACTIVE=dev
+# Bind to loopback only so an unauthenticated local dev server is not exposed on the network.
+server:
+  address: 127.0.0.1
+  servlet:
+    session:
+      cookie:
+        secure: false
+
 trip:
   api:
     include-execution-trace: true
   security:
     require-api-key: false
+    trust-forwarded-for: false
+    hsts-enabled: false
+
+springdoc:
+  api-docs:
+    enabled: true
+
+scalar:
+  enabled: true
