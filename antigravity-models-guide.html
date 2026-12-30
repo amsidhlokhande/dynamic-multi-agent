@@ -1,0 +1,731 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Antigravity Free Models Guide</title>
+<style>
+  :root {
+    --bg: #0d1117;
+    --surface: #161b22;
+    --surface-2: #1f2630;
+    --border: #30363d;
+    --text: #e6edf3;
+    --muted: #8b949e;
+    --accent: #58a6ff;
+    --accent-soft: rgba(88, 166, 255, 0.14);
+    --green: #3fb950;
+    --green-soft: rgba(63, 185, 80, 0.14);
+    --amber: #d29922;
+    --amber-soft: rgba(210, 153, 34, 0.15);
+    --red: #f85149;
+    --red-soft: rgba(248, 81, 73, 0.14);
+    --purple: #bc8cff;
+    --purple-soft: rgba(188, 140, 255, 0.14);
+    --cyan: #39c5cf;
+    --cyan-soft: rgba(57, 197, 207, 0.14);
+    --gray-soft: rgba(139, 148, 158, 0.14);
+    --shadow: 0 8px 28px rgba(0, 0, 0, 0.28);
+  }
+  [data-theme="light"] {
+    --bg: #f6f8fa;
+    --surface: #ffffff;
+    --surface-2: #f0f3f6;
+    --border: #d0d7de;
+    --text: #1f2328;
+    --muted: #59636e;
+    --accent: #0969da;
+    --accent-soft: rgba(9, 105, 218, 0.1);
+    --green: #1a7f37;
+    --green-soft: rgba(26, 127, 55, 0.1);
+    --amber: #9a6700;
+    --amber-soft: rgba(154, 103, 0, 0.1);
+    --red: #cf222e;
+    --red-soft: rgba(207, 34, 46, 0.1);
+    --purple: #8250df;
+    --purple-soft: rgba(130, 80, 223, 0.1);
+    --cyan: #0e7490;
+    --cyan-soft: rgba(14, 116, 144, 0.1);
+    --gray-soft: rgba(89, 99, 110, 0.1);
+    --shadow: 0 6px 20px rgba(31, 35, 40, 0.08);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Arial, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.5;
+  }
+  .container {
+    max-width: 1320px;
+    margin: 0 auto;
+    padding: 24px 20px 64px;
+  }
+  header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    margin-bottom: 24px;
+    padding-bottom: 18px;
+    border-bottom: 1px solid var(--border);
+  }
+  h1 {
+    margin: 0 0 4px;
+    font-size: 1.65rem;
+    letter-spacing: -0.02em;
+  }
+  .subtitle {
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.92rem;
+  }
+  .theme-btn {
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
+    padding: 8px 14px;
+    border-radius: 8px;
+    font-size: 0.85rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.15s, border-color 0.15s;
+  }
+  .theme-btn:hover { background: var(--surface-2); border-color: var(--accent); }
+  .stats-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+    gap: 14px;
+    margin-bottom: 26px;
+  }
+  .stat-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 16px 18px;
+    box-shadow: var(--shadow);
+  }
+  .stat-label { font-size: 0.78rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; font-weight: 600; }
+  .stat-val { font-size: 1.9rem; font-weight: 700; margin: 4px 0 2px; line-height: 1.1; }
+  .stat-sub { font-size: 0.8rem; color: var(--muted); }
+  .c-green { color: var(--green); }
+  .c-amber { color: var(--amber); }
+  .c-red { color: var(--red); }
+  .c-accent { color: var(--accent); }
+  .c-purple { color: var(--purple); }
+  .c-muted { color: var(--muted); }
+
+  h2 {
+    font-size: 1.18rem;
+    margin: 28px 0 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .pick-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+    gap: 14px;
+    margin-bottom: 26px;
+  }
+  .pick-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    box-shadow: var(--shadow);
+  }
+  .pick-card .role {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 0.8rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--accent);
+  }
+  .pick-card .model-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 7px 10px;
+  }
+  .pick-card code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.82rem;
+    font-weight: 600;
+    word-break: break-all;
+  }
+  .pick-card p { margin: 0; font-size: 0.85rem; color: var(--muted); }
+
+  .charts-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+    gap: 16px;
+    margin-bottom: 26px;
+  }
+  .panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 18px;
+    box-shadow: var(--shadow);
+  }
+  .panel h3 {
+    margin: 0 0 14px;
+    font-size: 0.96rem;
+  }
+  .bar-row {
+    display: grid;
+    grid-template-columns: 165px 1fr 64px;
+    gap: 10px;
+    align-items: center;
+    margin-bottom: 9px;
+    font-size: 0.8rem;
+  }
+  .bar-label {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.76rem;
+  }
+  .bar-track {
+    background: var(--surface-2);
+    border-radius: 6px;
+    height: 16px;
+    overflow: hidden;
+    display: flex;
+  }
+  .bar-fill {
+    height: 100%;
+    border-radius: 6px;
+    transition: width 0.35s ease;
+  }
+  .bar-val {
+    text-align: right;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+    font-size: 0.76rem;
+  }
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-top: 12px;
+    font-size: 0.78rem;
+    color: var(--muted);
+  }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .dot { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+
+  .controls {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 14px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    margin-bottom: 14px;
+    box-shadow: var(--shadow);
+  }
+  .controls-top {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: center;
+  }
+  .search-input {
+    flex: 1 1 260px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: 9px 12px;
+    border-radius: 8px;
+    font-size: 0.9rem;
+    outline: none;
+  }
+  .search-input:focus { border-color: var(--accent); }
+  select {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: 9px 10px;
+    border-radius: 8px;
+    font-size: 0.85rem;
+    cursor: pointer;
+  }
+  .pill-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 7px;
+    align-items: center;
+  }
+  .pill {
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--muted);
+    padding: 5px 11px;
+    border-radius: 999px;
+    font-size: 0.78rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.12s;
+  }
+  .pill:hover { color: var(--text); border-color: var(--accent); }
+  .pill.active {
+    background: var(--accent-soft);
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+  .table-meta {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 0.82rem;
+    color: var(--muted);
+    margin: 2px 4px 8px;
+  }
+  .table-wrap {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    overflow-x: auto;
+    box-shadow: var(--shadow);
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.85rem;
+    min-width: 900px;
+  }
+  th, td {
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    text-align: left;
+    vertical-align: top;
+  }
+  th {
+    background: var(--surface-2);
+    font-size: 0.76rem;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--muted);
+    cursor: pointer;
+    user-select: none;
+    white-space: nowrap;
+  }
+  th:hover { color: var(--text); }
+  tr:last-child td { border-bottom: none; }
+  tbody tr:hover { background: var(--surface-2); }
+  .model-id {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.81rem;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 0.72rem;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .b-working { background: var(--green-soft); color: var(--green); }
+  .b-toolonly { background: var(--cyan-soft); color: var(--cyan); }
+  .b-cooldown { background: var(--amber-soft); color: var(--amber); }
+  .b-error { background: var(--red-soft); color: var(--red); }
+  .b-nokey { background: var(--gray-soft); color: var(--muted); }
+  .b-prov-fa { background: var(--purple-soft); color: var(--purple); }
+  .b-prov-fl { background: var(--accent-soft); color: var(--accent); }
+  .b-cap { background: var(--surface-2); border: 1px solid var(--border); color: var(--muted); font-size: 0.69rem; padding: 1px 6px; margin-right: 4px; }
+  .caps { margin-top: 4px; display: flex; flex-wrap: wrap; gap: 2px; }
+  .note { color: var(--muted); font-size: 0.76rem; margin-top: 3px; }
+  .copy-btn {
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--muted);
+    padding: 4px 9px;
+    border-radius: 6px;
+    font-size: 0.74rem;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .copy-btn:hover { color: var(--text); border-color: var(--accent); }
+  .callout {
+    margin-top: 24px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-left: 4px solid var(--accent);
+    border-radius: 10px;
+    padding: 14px 18px;
+    font-size: 0.86rem;
+    color: var(--muted);
+  }
+  .callout strong { color: var(--text); }
+  .toast {
+    position: fixed;
+    bottom: 22px;
+    right: 22px;
+    background: var(--surface-2);
+    border: 1px solid var(--accent);
+    color: var(--text);
+    padding: 10px 16px;
+    border-radius: 10px;
+    font-size: 0.84rem;
+    font-weight: 600;
+    box-shadow: var(--shadow);
+    opacity: 0;
+    transform: translateY(10px);
+    transition: opacity 0.2s, transform 0.2s;
+    pointer-events: none;
+  }
+  .toast.show { opacity: 1; transform: translateY(0); }
+</style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <div>
+      <h1>Antigravity Free Models Reference Guide</h1>
+      <p class="subtitle">Verified 2026-12-30 &middot; Gateway <code>http://127.0.0.1:24180</code> &middot; Providers: <code>freeai</code> (Free AI) &amp; <code>freellmapi</code> (Free LLM API @ <code>127.0.0.1:31415</code>)</p>
+    </div>
+    <button class="theme-btn" id="themeToggle" type="button">Light mode</button>
+  </header>
+
+  <section class="stats-grid" id="statsGrid"></section>
+
+  <h2>Quick-Pick Chart: Which Model Should I Switch To?</h2>
+  <section class="pick-grid">
+    <div class="pick-card">
+      <div class="role"><span>Daily Coding &amp; Refactoring</span><span class="badge b-working">LIVE</span></div>
+      <div class="model-row"><code>claude-sonnet-4-5</code><button class="copy-btn" data-copy="claude-sonnet-4-5">Copy</button></div>
+      <div class="model-row"><code>auto/coding:free</code><button class="copy-btn" data-copy="auto/coding:free">Copy</button></div>
+      <p>Fastest verified picks: <code>claude-sonnet-4-5</code> (656ms, 200K ctx) via Free LLM API, or <code>auto/coding:free</code> via Free AI.</p>
+    </div>
+    <div class="pick-card">
+      <div class="role"><span>Deep Debugging &amp; Reasoning</span><span class="badge b-working">LIVE</span></div>
+      <div class="model-row"><code>auto/reasoning:free</code><button class="copy-btn" data-copy="auto/reasoning:free">Copy</button></div>
+      <div class="model-row"><code>claude-opus-4-5</code><button class="copy-btn" data-copy="claude-opus-4-5">Copy</button></div>
+      <p>Think-before-answering models for architecture, race conditions, and complex root-cause analysis.</p>
+    </div>
+    <div class="pick-card">
+      <div class="role"><span>Fast Q&amp;A &amp; Small Edits</span><span class="badge b-working">LIVE</span></div>
+      <div class="model-row"><code>auto/chat:free</code><button class="copy-btn" data-copy="auto/chat:free">Copy</button></div>
+      <div class="model-row"><code>claude-haiku-4-5</code><button class="copy-btn" data-copy="claude-haiku-4-5">Copy</button></div>
+      <p>Low-latency picks for quick questions, docstrings, commit messages, and simple edits (~1.2–1.5s).</p>
+    </div>
+    <div class="pick-card">
+      <div class="role"><span>Huge Context (1M+ Tokens)</span><span class="badge b-working">LIVE</span></div>
+      <div class="model-row"><code>cheaperinference/nemotron-3.5-lightning-free</code><button class="copy-btn" data-copy="cheaperinference/nemotron-3.5-lightning-free">Copy</button></div>
+      <div class="model-row"><code>cheaperinference/beam-contributor</code><button class="copy-btn" data-copy="cheaperinference/beam-contributor">Copy</button></div>
+      <p>Full-repo analysis &amp; huge logs: 1M / 1.05M context with tools, reasoning &amp; structured output (871ms / 1269ms).</p>
+    </div>
+    <div class="pick-card">
+      <div class="role"><span>Agentic &amp; Heavy Tool Calling</span><span class="badge b-working">LIVE</span></div>
+      <div class="model-row"><code>cheaperinference/flint-v1.1</code><button class="copy-btn" data-copy="cheaperinference/flint-v1.1">Copy</button></div>
+      <div class="model-row"><code>gpt-oss-120b</code><button class="copy-btn" data-copy="gpt-oss-120b">Copy</button></div>
+      <p>Multi-step tool loops and structured edits. <code>cheaperinference/flint-v1.1</code> has 262K ctx/out; <code>gpt-oss-120b</code> answered in 661ms.</p>
+    </div>
+    <div class="pick-card">
+      <div class="role"><span>Smart Fallback Router</span><span class="badge b-working">LIVE</span></div>
+      <div class="model-row"><code>auto</code><button class="copy-btn" data-copy="auto">Copy</button></div>
+      <div class="model-row"><code>cheaperinference/glyph-cluster</code><button class="copy-btn" data-copy="cheaperinference/glyph-cluster">Copy</button></div>
+      <p>Use <code>auto</code> when you want Free LLM API to automatically pick the best available free model with capacity.</p>
+    </div>
+  </section>
+
+  <section class="charts-grid">
+    <div class="panel">
+      <h3>Latency of Verified Live Chat Models (Lower = Faster)</h3>
+      <div id="latencyChart"></div>
+    </div>
+    <div class="panel">
+      <h3>Verification Breakdown by Provider (29 Synced Models)</h3>
+      <div id="providerChart"></div>
+      <div class="legend">
+        <span><i class="dot" style="background:var(--green)"></i>Working (200 OK)</span>
+        <span><i class="dot" style="background:var(--cyan)"></i>Tools-Only</span>
+        <span><i class="dot" style="background:var(--amber)"></i>Cooldown (429)</span>
+        <span><i class="dot" style="background:var(--red)"></i>Error (502)</span>
+        
+      </div>
+    </div>
+  </section>
+
+  <h2>All 29 Synced Models (Pruned)</h2>
+  <div class="controls">
+    <div class="controls-top">
+      <input class="search-input" id="searchInput" type="search" placeholder="Search model ID, provider, capability, or use case..." />
+      <select id="providerFilter" aria-label="Filter by provider">
+        <option value="all">All providers (2)</option>
+        <option value="freeai">freeai — Free AI (8)</option>
+        <option value="freellmapi">freellmapi — Free LLM API (21)</option>
+      </select>
+      <select id="categoryFilter" aria-label="Filter by purpose">
+        <option value="all">All purposes</option>
+        <option value="Coding">Coding</option>
+        <option value="Reasoning">Reasoning</option>
+        <option value="Fast / Chat">Fast / Chat</option>
+        <option value="Long Context">Long Context</option>
+        <option value="Agentic / Tools">Agentic / Tools</option>
+        <option value="Router">Router</option>
+        <option value="Vision">Vision</option>
+        <option value="General">General</option>
+      </select>
+    </div>
+    <div class="pill-row" id="statusPills">
+      <button class="pill active" data-status="all">All (29)</button>
+      <button class="pill" data-status="ready_now">Working Now (13)</button>
+      <button class="pill" data-status="cooldown">Cooldown 429 (12)</button>
+      <button class="pill" data-status="error">Error 502 (4)</button>
+          </div>
+  </div>
+
+  <div class="table-meta">
+    <span id="resultCount">Showing 29 of 29 models</span>
+    <span>Click any column header to sort &middot; Click <strong>Copy</strong> to copy model ID</span>
+  </div>
+
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th data-sort="id">Model ID</th>
+          <th data-sort="provider">Provider</th>
+          <th data-sort="status">Status</th>
+          <th data-sort="category">Purpose &amp; Best Use</th>
+          <th data-sort="ctx">Context</th>
+          <th data-sort="latencyMs">Latency</th>
+          <th>Action</th>
+        </tr>
+      </thead>
+      <tbody id="modelsBody"></tbody>
+    </table>
+  </div>
+
+  <div class="callout">
+    <strong>Important notes from this verification:</strong><br/>
+    &bull; <strong>Free AI (<code>freeai</code>)</strong>: All 8 models are active &amp; free (7 chat+tools verified <code>200 OK</code>; <code>cheaperinference/toolcall</code> is tool-selection-only and verified <code>200 OK</code> via <code>agy-byom test-tools</code>).<br/>
+    &bull; <strong>Free LLM API (<code>freellmapi</code>)</strong>: 5 models verified <code>200 OK</code> right now (<code>claude-sonnet-4-5</code>, <code>gpt-oss-120b</code>, <code>claude-haiku-4-5</code>, <code>claude-opus-4-5</code>, <code>auto</code>). 12 more are configured upstream but were in temporary cooldown (<code>HTTP 429</code>), 4 returned <code>HTTP 502</code>, and 129 unconfigured <code>no_key</code> models were pruned from the Antigravity picker (re-add upstream keys in <code>http://127.0.0.1:31415</code> &rarr; <strong>Keys</strong> tab whenever you want to unlock more).<br/>
+    &bull; <strong>Security</strong>: This HTML page is fully self-contained and offline &mdash; it contains <em>no API keys or secrets</em>.<br/>
+    &bull; <strong>How to switch models</strong>: Fully open Antigravity via the <strong>Antigravity Free AI</strong> Desktop shortcut, then select the copied model ID in the model picker.
+  </div>
+</div>
+
+<div class="toast" id="toast">Copied!</div>
+
+<script>
+const MODELS = [{"id":"claude-sonnet-4-5","provider":"freellmapi","providerName":"Free LLM API","status":"working","code":200,"latencyMs":656,"available":true,"execStatus":"","ctx":204800,"tools":true,"vision":false,"reasoning":false,"category":"Coding","purpose":"Sonnet routing slot â€” fastest verified Free LLM API model (656ms).","note":"Verified 200 OK (656ms)"},{"id":"gpt-oss-120b","provider":"freellmapi","providerName":"Free LLM API","status":"working","code":200,"latencyMs":661,"available":true,"execStatus":"exhausted","ctx":104857,"tools":true,"vision":false,"reasoning":false,"category":"Coding","purpose":"Strong open-weight 120B model with tool calling (661ms verified!).","note":"Verified 200 OK (661ms) Â· upstream flagged exhausted"},{"id":"cheaperinference/nemotron-3.5-lightning-free","provider":"freeai","providerName":"Free AI","status":"working","code":200,"latencyMs":871,"available":true,"execStatus":"ready","ctx":1000000,"tools":true,"vision":false,"reasoning":true,"category":"Long Context","purpose":"Fastest verified 1M-context model with reasoning, tools \u0026 structured output.","note":"Verified 200 OK (chat ping 871ms)"},{"id":"auto/reasoning:free","provider":"freeai","providerName":"Free AI","status":"working","code":200,"latencyMs":1058,"available":true,"execStatus":"ready","ctx":128000,"tools":true,"vision":false,"reasoning":true,"category":"Reasoning","purpose":"Deep step-by-step thinking before answering (architecture, hard bugs).","note":"Verified 200 OK (chat ping 1058ms)"},{"id":"auto/chat:free","provider":"freeai","providerName":"Free AI","status":"working","code":200,"latencyMs":1262,"available":true,"execStatus":"ready","ctx":128000,"tools":true,"vision":false,"reasoning":false,"category":"Fast / Chat","purpose":"Quickest free model for short Q\u0026A, explanations, and tiny edits.","note":"Verified 200 OK (chat ping 1262ms)"},{"id":"cheaperinference/beam-contributor","provider":"freeai","providerName":"Free AI","status":"working","code":200,"latencyMs":1269,"available":true,"execStatus":"ready","ctx":1048576,"tools":true,"vision":false,"reasoning":true,"category":"Long Context","purpose":"1.05M context + 131K output with tools, reasoning \u0026 structured output.","note":"Verified 200 OK (chat ping 1269ms)"},{"id":"claude-haiku-4-5","provider":"freellmapi","providerName":"Free LLM API","status":"working","code":200,"latencyMs":1463,"available":true,"execStatus":"","ctx":204800,"tools":true,"vision":false,"reasoning":false,"category":"Fast / Chat","purpose":"Haiku routing slot for quick edits, summaries, and fast replies.","note":"Verified 200 OK (1463ms)"},{"id":"cheaperinference/flint-v1.1","provider":"freeai","providerName":"Free AI","status":"working","code":200,"latencyMs":1493,"available":true,"execStatus":"ready","ctx":262144,"tools":true,"vision":false,"reasoning":true,"category":"Agentic / Tools","purpose":"262K ctx/out balanced model with reasoning, tools \u0026 structured output.","note":"Verified 200 OK (chat ping 1493ms)"},{"id":"cheaperinference/glyph-cluster","provider":"freeai","providerName":"Free AI","status":"working","code":200,"latencyMs":1770,"available":true,"execStatus":"ready","ctx":256000,"tools":true,"vision":false,"reasoning":true,"category":"Agentic / Tools","purpose":"256K ctx/out model with reasoning and tool calling.","note":"Verified 200 OK (chat ping 1770ms)"},{"id":"claude-opus-4-5","provider":"freellmapi","providerName":"Free LLM API","status":"working","code":200,"latencyMs":1929,"available":true,"execStatus":"","ctx":204800,"tools":true,"vision":false,"reasoning":true,"category":"Reasoning","purpose":"Opus routing slot (auto-routed to strongest available free model).","note":"Verified 200 OK (1929ms)"},{"id":"auto/coding:free","provider":"freeai","providerName":"Free AI","status":"working","code":200,"latencyMs":4048,"available":true,"execStatus":"ready","ctx":128000,"tools":true,"vision":false,"reasoning":false,"category":"Coding","purpose":"Best default free coding model; auto-routes to top free coder with capacity.","note":"Verified 200 OK (chat ping 4048ms)"},{"id":"auto","provider":"freellmapi","providerName":"Free LLM API","status":"working","code":200,"latencyMs":4407,"available":true,"execStatus":"","ctx":204800,"tools":true,"vision":false,"reasoning":false,"category":"Router","purpose":"Smart auto-router picking best available free model in local Free LLM API.","note":"Verified 200 OK (4407ms)"},{"id":"cheaperinference/toolcall","provider":"freeai","providerName":"Free AI","status":"tool-only","code":400,"latencyMs":256,"available":true,"execStatus":"tools-only","ctx":1000000,"tools":true,"vision":false,"reasoning":false,"category":"Agentic / Tools","purpose":"Specialized tool-selection-only model (1M ctx, requires tools \u0026 stream=false).","note":"Tool-selection only (verified via test-tools: 200 OK)"},{"id":"gemma-4-26b-a4b","provider":"freellmapi","providerName":"Free LLM API","status":"cooldown","code":429,"latencyMs":0,"available":true,"execStatus":"exhausted","ctx":209715,"tools":true,"vision":true,"reasoning":false,"category":"Agentic / Tools","purpose":"General chat \u0026 tool-calling model suitable for agentic workflows.","note":"Configured upstream, temporarily rate-limited / cooldown (HTTP 429)"},{"id":"glyph-cluster","provider":"freellmapi","providerName":"Free LLM API","status":"cooldown","code":429,"latencyMs":0,"available":true,"execStatus":"ready","ctx":204800,"tools":false,"vision":false,"reasoning":false,"category":"General","purpose":"General-purpose chat, drafting, and Q\u0026A model.","note":"Configured upstream, temporarily rate-limited / cooldown (HTTP 429)"},{"id":"laguna-xs-2.1","provider":"freellmapi","providerName":"Free LLM API","status":"cooldown","code":429,"latencyMs":0,"available":true,"execStatus":"ready","ctx":104857,"tools":false,"vision":false,"reasoning":false,"category":"General","purpose":"General-purpose chat, drafting, and Q\u0026A model.","note":"Configured upstream, temporarily rate-limited / cooldown (HTTP 429)"},{"id":"llama-3.3-70b","provider":"freellmapi","providerName":"Free LLM API","status":"cooldown","code":429,"latencyMs":0,"available":true,"execStatus":"ready","ctx":104857,"tools":true,"vision":false,"reasoning":false,"category":"Agentic / Tools","purpose":"General chat \u0026 tool-calling model suitable for agentic workflows.","note":"Configured upstream, temporarily rate-limited / cooldown (HTTP 429)"},{"id":"mistral-small-3.2-24b","provider":"freellmapi","providerName":"Free LLM API","status":"cooldown","code":429,"latencyMs":0,"available":true,"execStatus":"ready","ctx":104857,"tools":true,"vision":false,"reasoning":false,"category":"Fast / Chat","purpose":"Low-latency model for quick iterations, boilerplate, and chat.","note":"Configured upstream, temporarily rate-limited / cooldown (HTTP 429)"},{"id":"nemotron-3.5-lightning","provider":"freellmapi","providerName":"Free LLM API","status":"cooldown","code":429,"latencyMs":0,"available":true,"execStatus":"ready","ctx":838860,"tools":true,"vision":false,"reasoning":false,"category":"Fast / Chat","purpose":"Low-latency model for quick iterations, boilerplate, and chat.","note":"Configured upstream, temporarily rate-limited / cooldown (HTTP 429)"},{"id":"nemotron-3.5-super-vl","provider":"freellmapi","providerName":"Free LLM API","status":"cooldown","code":429,"latencyMs":0,"available":true,"execStatus":"ready","ctx":800000,"tools":true,"vision":false,"reasoning":false,"category":"Vision","purpose":"Multimodal / vision-capable model for screenshots, diagrams \u0026 UI review.","note":"Configured upstream, temporarily rate-limited / cooldown (HTTP 429)"},{"id":"nemotron-3-nano-omni-reasoning","provider":"freellmapi","providerName":"Free LLM API","status":"cooldown","code":429,"latencyMs":0,"available":true,"execStatus":"ready","ctx":204800,"tools":true,"vision":true,"reasoning":true,"category":"Reasoning","purpose":"Reasoning / deep-analysis model for multi-step debugging and design.","note":"Configured upstream, temporarily rate-limited / cooldown (HTTP 429)"},{"id":"qwen3.5-397b","provider":"freellmapi","providerName":"Free LLM API","status":"cooldown","code":429,"latencyMs":0,"available":true,"execStatus":"exhausted","ctx":209715,"tools":true,"vision":false,"reasoning":false,"category":"Coding","purpose":"Large flagship-tier model for complex coding, planning \u0026 synthesis.","note":"Configured upstream, temporarily rate-limited / cooldown (HTTP 429)"},{"id":"qwen3.6-27b","provider":"freellmapi","providerName":"Free LLM API","status":"cooldown","code":429,"latencyMs":0,"available":true,"execStatus":"exhausted","ctx":104857,"tools":true,"vision":false,"reasoning":false,"category":"Agentic / Tools","purpose":"General chat \u0026 tool-calling model suitable for agentic workflows.","note":"Configured upstream, temporarily rate-limited / cooldown (HTTP 429)"},{"id":"qwen3.8-27b","provider":"freellmapi","providerName":"Free LLM API","status":"cooldown","code":429,"latencyMs":0,"available":true,"execStatus":"ready","ctx":209715,"tools":true,"vision":true,"reasoning":false,"category":"Agentic / Tools","purpose":"General chat \u0026 tool-calling model suitable for agentic workflows.","note":"Configured upstream, temporarily rate-limited / cooldown (HTTP 429)"},{"id":"qwen3.8-flash-next","provider":"freellmapi","providerName":"Free LLM API","status":"cooldown","code":429,"latencyMs":0,"available":true,"execStatus":"ready","ctx":209600,"tools":true,"vision":false,"reasoning":false,"category":"Fast / Chat","purpose":"Low-latency model for quick iterations, boilerplate, and chat.","note":"Configured upstream, temporarily rate-limited / cooldown (HTTP 429)"},{"id":"deepseek-v4.1-flash-1017","provider":"freellmapi","providerName":"Free LLM API","status":"error","code":502,"latencyMs":0,"available":true,"execStatus":"exhausted","ctx":6553,"tools":false,"vision":false,"reasoning":false,"category":"Reasoning","purpose":"Reasoning / deep-analysis model for multi-step debugging and design.","note":"Configured upstream, returned HTTP 502 Â· exhausted"},{"id":"free-router","provider":"freellmapi","providerName":"Free LLM API","status":"error","code":502,"latencyMs":0,"available":true,"execStatus":"ready","ctx":160000,"tools":true,"vision":true,"reasoning":false,"category":"Router","purpose":"Multi-provider auto-router with fallback selection.","note":"Configured upstream, returned HTTP 502 Â· ready"},{"id":"kilo-auto","provider":"freellmapi","providerName":"Free LLM API","status":"error","code":502,"latencyMs":0,"available":true,"execStatus":"ready","ctx":204800,"tools":true,"vision":false,"reasoning":false,"category":"Router","purpose":"Multi-provider auto-router with fallback selection.","note":"Configured upstream, returned HTTP 502 Â· ready"},{"id":"qwen3.6-35b-a3b","provider":"freellmapi","providerName":"Free LLM API","status":"error","code":502,"latencyMs":0,"available":true,"execStatus":"ready","ctx":209715,"tools":false,"vision":false,"reasoning":false,"category":"General","purpose":"General-purpose chat, drafting, and Q\u0026A model.","note":"Configured upstream, returned HTTP 502 Â· ready"}];
+
+const statusOrder = { working: 0, 'tool-only': 1, cooldown: 2, error: 3, no_key: 4 };
+let activeStatus = 'all';
+let sortKey = 'status';
+let sortDir = 1;
+
+function fmtCtx(n) {
+  if (!n) return '—';
+  if (n >= 1000000) return (n / 1000000).toFixed(n % 1000000 === 0 ? 0 : 2) + 'M';
+  if (n >= 1000) return Math.round(n / 1000) + 'K';
+  return String(n);
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+function statusBadge(m) {
+  if (m.status === 'working') return '<span class="badge b-working">Working</span>';
+  if (m.status === 'tool-only') return '<span class="badge b-toolonly">Tools-Only</span>';
+  if (m.status === 'cooldown') return '<span class="badge b-cooldown">Cooldown 429</span>';
+  if (m.status === 'error') return '<span class="badge b-error">Error ' + (m.code || '') + '</span>';
+  return '<span class="badge b-nokey">Needs Key</span>';
+}
+
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(window._toastTimer);
+  window._toastTimer = setTimeout(() => t.classList.remove('show'), 1600);
+}
+
+function copyId(id) {
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(id).then(() => showToast('Copied: ' + id)).catch(() => fallbackCopy(id));
+  } else {
+    fallbackCopy(id);
+  }
+}
+function fallbackCopy(id) {
+  const ta = document.createElement('textarea');
+  ta.value = id;
+  document.body.appendChild(ta);
+  ta.select();
+  document.execCommand('copy');
+  document.body.removeChild(ta);
+  showToast('Copied: ' + id);
+}
+
+function renderStats() {
+  const total = MODELS.length;
+  const working = MODELS.filter(m => m.status === 'working').length;
+  const toolOnly = MODELS.filter(m => m.status === 'tool-only').length;
+  const cooldown = MODELS.filter(m => m.status === 'cooldown').length;
+  const errors = MODELS.filter(m => m.status === 'error').length;
+  const noKey = MODELS.filter(m => m.status === 'no_key').length;
+  const cards = [
+    { label: 'Total Synced', val: total, sub: '8 freeai + 21 freellmapi (pruned)', cls: 'c-accent' },
+    { label: 'Working Right Now', val: working + toolOnly, sub: working + ' chat/tools + ' + toolOnly + ' tool-only', cls: 'c-green' },
+    { label: 'Cooldown (HTTP 429)', val: cooldown, sub: 'Configured, temporary limit', cls: 'c-amber' },
+    { label: 'Error (HTTP 502)', val: errors, sub: 'Configured, upstream error', cls: 'c-red' },
+    { label: 'Pruned (No Key)', val: 129, sub: 'Removed from Antigravity picker', cls: 'c-muted' }
+  ];
+  document.getElementById('statsGrid').innerHTML = cards.map(c =>
+    '<div class="stat-card"><div class="stat-label">' + c.label + '</div><div class="stat-val ' + c.cls + '">' + c.val + '</div><div class="stat-sub">' + c.sub + '</div></div>'
+  ).join('');
+}
+
+function renderCharts() {
+  const live = MODELS.filter(m => m.status === 'working' && m.latencyMs > 0).sort((a, b) => a.latencyMs - b.latencyMs);
+  const maxLat = Math.max(...live.map(m => m.latencyMs), 1000);
+  document.getElementById('latencyChart').innerHTML = live.map(m => {
+    const pct = Math.max(4, Math.round((m.latencyMs / maxLat) * 100));
+    const color = m.provider === 'freeai' ? 'var(--purple)' : 'var(--accent)';
+    return '<div class="bar-row">' +
+      '<div class="bar-label" title="' + escapeHtml(m.id) + '">' + escapeHtml(m.id) + '</div>' +
+      '<div class="bar-track"><div class="bar-fill" style="width:' + pct + '%;background:' + color + '"></div></div>' +
+      '<div class="bar-val">' + m.latencyMs + ' ms</div>' +
+    '</div>';
+  }).join('') + '<div class="legend"><span><i class="dot" style="background:var(--purple)"></i>Free AI</span><span><i class="dot" style="background:var(--accent)"></i>Free LLM API</span></div>';
+
+  const provs = [
+    { key: 'freeai', label: 'freeai (8)' },
+    { key: 'freellmapi', label: 'freellmapi (21)' }
+  ];
+  document.getElementById('providerChart').innerHTML = provs.map(p => {
+    const list = MODELS.filter(m => m.provider === p.key);
+    const total = list.length || 1;
+    const w = list.filter(m => m.status === 'working').length;
+    const t = list.filter(m => m.status === 'tool-only').length;
+    const c = list.filter(m => m.status === 'cooldown').length;
+    const e = list.filter(m => m.status === 'error').length;
+    const k = list.filter(m => m.status === 'no_key').length;
+    const seg = (n, col, name) => n ? '<div title="' + name + ': ' + n + '" style="width:' + ((n / total) * 100).toFixed(2) + '%;background:' + col + ';height:100%"></div>' : '';
+    return '<div class="bar-row" style="grid-template-columns:130px 1fr 110px">' +
+      '<div class="bar-label"><strong>' + p.label + '</strong></div>' +
+      '<div class="bar-track">' + seg(w,'var(--green)','Working') + seg(t,'var(--cyan)','Tools-Only') + seg(c,'var(--amber)','Cooldown 429') + seg(e,'var(--red)','Error') + seg(k,'var(--muted)','Needs Key') + '</div>' +
+      '<div class="bar-val">' + (w + t) + ' live / ' + total + '</div>' +
+    '</div>';
+  }).join('');
+}
+
+function renderTable() {
+  const q = document.getElementById('searchInput').value.trim().toLowerCase();
+  const prov = document.getElementById('providerFilter').value;
+  const cat = document.getElementById('categoryFilter').value;
+
+  let rows = MODELS.filter(m => {
+    if (activeStatus === 'ready_now' && m.status !== 'working' && m.status !== 'tool-only') return false;
+    if (activeStatus !== 'all' && activeStatus !== 'ready_now' && m.status !== activeStatus) return false;
+    if (prov !== 'all' && m.provider !== prov) return false;
+    if (cat !== 'all' && m.category !== cat) return false;
+    if (q) {
+      const hay = (m.id + ' ' + m.provider + ' ' + m.providerName + ' ' + m.category + ' ' + m.purpose + ' ' + m.note).toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  rows.sort((a, b) => {
+    let av, bv;
+    if (sortKey === 'status') {
+      av = statusOrder[a.status] ?? 9;
+      bv = statusOrder[b.status] ?? 9;
+      if (av === bv) return (a.latencyMs || 999999) - (b.latencyMs || 999999) || a.id.localeCompare(b.id);
+    } else if (sortKey === 'ctx') {
+      av = a.ctx || 0; bv = b.ctx || 0;
+    } else if (sortKey === 'latencyMs') {
+      av = a.latencyMs || 999999; bv = b.latencyMs || 999999;
+    } else {
+      av = String(a[sortKey] || '').toLowerCase();
+      bv = String(b[sortKey] || '').toLowerCase();
+    }
+    if (av < bv) return -1 * sortDir;
+    if (av > bv) return 1 * sortDir;
+    return a.id.localeCompare(b.id);
+  });
+
+  document.getElementById('resultCount').textContent = 'Showing ' + rows.length + ' of ' + MODELS.length + ' models';
+  document.getElementById('modelsBody').innerHTML = rows.map(m => {
+    const provBadge = m.provider === 'freeai'
+      ? '<span class="badge b-prov-fa">freeai</span>'
+      : '<span class="badge b-prov-fl">freellmapi</span>';
+    const caps = [];
+    if (m.tools) caps.push('<span class="badge b-cap">Tools</span>');
+    if (m.reasoning) caps.push('<span class="badge b-cap">Reasoning</span>');
+    if (m.vision) caps.push('<span class="badge b-cap">Vision</span>');
+    const lat = m.latencyMs > 0 ? m.latencyMs + ' ms' : '—';
+    return '<tr>' +
+      '<td><div class="model-id">' + escapeHtml(m.id) + '</div><div class="note">' + escapeHtml(m.note) + '</div></td>' +
+      '<td>' + provBadge + '</td>' +
+      '<td>' + statusBadge(m) + '</td>' +
+      '<td><strong>' + escapeHtml(m.category) + '</strong><div class="note">' + escapeHtml(m.purpose) + '</div>' + (caps.length ? '<div class="caps">' + caps.join('') + '</div>' : '') + '</td>' +
+      '<td style="white-space:nowrap;font-variant-numeric:tabular-nums">' + fmtCtx(m.ctx) + '</td>' +
+      '<td style="white-space:nowrap;font-variant-numeric:tabular-nums">' + lat + '</td>' +
+      '<td><button class="copy-btn" data-copy="' + escapeHtml(m.id) + '">Copy</button></td>' +
+    '</tr>';
+  }).join('');
+}
+
+document.addEventListener('click', e => {
+  const btn = e.target.closest('.copy-btn');
+  if (btn) copyId(btn.getAttribute('data-copy'));
+});
+document.querySelectorAll('#statusPills .pill').forEach(p => {
+  p.addEventListener('click', () => {
+    document.querySelectorAll('#statusPills .pill').forEach(x => x.classList.remove('active'));
+    p.classList.add('active');
+    activeStatus = p.getAttribute('data-status');
+    renderTable();
+  });
+});
+document.getElementById('searchInput').addEventListener('input', renderTable);
+document.getElementById('providerFilter').addEventListener('change', renderTable);
+document.getElementById('categoryFilter').addEventListener('change', renderTable);
+document.querySelectorAll('th[data-sort]').forEach(th => {
+  th.addEventListener('click', () => {
+    const k = th.getAttribute('data-sort');
+    if (sortKey === k) sortDir *= -1;
+    else { sortKey = k; sortDir = (k === 'ctx') ? -1 : 1; }
+    renderTable();
+  });
+});
+document.getElementById('themeToggle').addEventListener('click', () => {
+  const html = document.documentElement;
+  const next = html.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+  html.setAttribute('data-theme', next);
+  document.getElementById('themeToggle').textContent = next === 'dark' ? 'Light mode' : 'Dark mode';
+});
+
+renderStats();
+renderCharts();
+renderTable();
+</script>
+</body>
+</html>
