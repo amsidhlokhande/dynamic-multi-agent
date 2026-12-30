@@ -22,7 +22,11 @@ public class OpenApiConfiguration {
                                 .type(SecurityScheme.Type.APIKEY)
                                 .in(SecurityScheme.In.HEADER)
                                 .name(ApiSecurityFilter.API_KEY_HEADER)
-                                .description("API key required when TRIP_API_KEY is configured.")
+                                .description(
+                                        "API key required in the "
+                                                + ApiSecurityFilter.API_KEY_HEADER
+                                                + " header (enabled by default; do not pass in query parameters or cookies)."
+                                )
                 ))
                 .addSecurityItem(new SecurityRequirement().addList(API_KEY_SCHEME))
                 .info(new Info()

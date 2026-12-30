@@ -1,7 +1,18 @@
 server:
   port: 8081
+  shutdown: graceful
+  forward-headers-strategy: none
+  max-http-request-header-size: 8KB
+  tomcat:
+    connection-timeout: 15s
+    max-http-form-post-size: 64KB
   servlet:
     context-path: /app/api/v1
+    session:
+      cookie:
+        http-only: true
+        secure: ${SERVER_COOKIE_SECURE:true}
+        same-site: strict
   error:
     include-message: never
     include-stacktrace: never
@@ -11,14 +22,26 @@ server:
 spring:
   application:
     name: dynamic-trip-planner
+  lifecycle:
+    timeout-per-shutdown-phase: 30s
   ai:
     openai:
       base-url: ${SPRING_AI_OPENAI_BASE_URL}
       api-key: ${OPENAI_API_KEY}
-      timeout: ${SPRING_AI_OPENAI_TIMEOUT:60s}
+      timeout: ${SPRING_AI_OPENAI_TIMEOUT:30s}
       max-retries: 0
       chat:
         model: ${SPRING_AI_OPENAI_CHAT_MODEL}
+
+# Safe defaults if Actuator is ever added to the classpath.
+management:
+  endpoints:
+    web:
+      exposure:
+        exclude: "*"
+  endpoint:
+    health:
+      show-details: never
 
 # Bounds supervisor decisions, including terminal decisions.
 trip:
@@ -32,6 +55,11 @@ trip:
     max-concurrent-requests: ${TRIP_MAX_CONCURRENT_REQUESTS:5}
     rate-limit-per-minute: ${TRIP_RATE_LIMIT_PER_MINUTE:10}
     max-request-body-bytes: ${TRIP_MAX_REQUEST_BODY_BYTES:65536}
+    trust-forwarded-for: ${TRIP_TRUST_FORWARDED_FOR:false}
+    trusted-proxies: ${TRIP_TRUSTED_PROXIES:}
+    # Enable HSTS (max-age=31536000; includeSubDomains) in production behind TLS.
+    hsts-enabled: ${TRIP_HSTS_ENABLED:false}
+    max-rate-limit-buckets: ${TRIP_MAX_RATE_LIMIT_BUCKETS:10000}
   agents:
     research:
       system-prompt: classpath:prompts/research.txt
@@ -49,13 +77,14 @@ trip:
       system-prompt: classpath:prompts/supervisor.txt
       user-prompt: classpath:prompts/supervisor-user.txt
 
+# Set SPRINGDOC_ENABLED=false in production unless API documentation must be exposed.
 springdoc:
   api-docs:
     enabled: ${SPRINGDOC_ENABLED:true}
     path: /v3/api-docs
 
 scalar:
-  enabled: ${SCALAR_ENABLED:true}
+  enabled: ${SCALAR_ENABLED:false}
   path: /scalar
 
 logging:
