@@ -22,6 +22,10 @@ public record TripRequest(
         @Schema(description = "Optional explicit room count override (must be >= Java-calculated minimum rooms if provided).", example = "2")
         Integer requestedRooms
 ) {
+    public TripRequest {
+        children = DtoLists.immutableCopy(children);
+    }
+
     public int effectiveAdults() {
         return adults == null ? 1 : adults;
     }
@@ -31,7 +35,14 @@ public record TripRequest(
     }
 
     public int totalTravelers() {
-        return effectiveAdults() + effectiveChildren().size();
+        long sum = (long) effectiveAdults() + effectiveChildren().size();
+        if (sum > Integer.MAX_VALUE) {
+            return Integer.MAX_VALUE;
+        }
+        if (sum < Integer.MIN_VALUE) {
+            return Integer.MIN_VALUE;
+        }
+        return (int) sum;
     }
 
     public int payingChildren() {

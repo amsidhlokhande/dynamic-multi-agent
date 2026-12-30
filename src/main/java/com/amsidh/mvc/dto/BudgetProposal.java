@@ -7,4 +7,8 @@ public record BudgetProposal(
         String transportId,
         List<String> attractionIds,
         String explanation
-) { }
+) {
+    public BudgetProposal {
+        attractionIds = DtoLists.immutableCopy(attractionIds);
+    }
+}

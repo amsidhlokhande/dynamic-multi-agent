@@ -9,4 +9,7 @@ public record DayPlan(
         String afternoon,
         String evening
 ) {
+    public DayPlan {
+        attractionIds = DtoLists.immutableCopy(attractionIds);
+    }
 }

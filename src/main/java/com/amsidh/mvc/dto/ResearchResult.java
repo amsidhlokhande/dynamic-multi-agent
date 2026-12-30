@@ -11,4 +11,10 @@ public record ResearchResult(
         BigDecimal estimatedChildFoodCostPerDay,
         List<String> assumptions
 ) {
+    public ResearchResult {
+        accommodationOptions = DtoLists.immutableCopy(accommodationOptions);
+        transportOptions = DtoLists.immutableCopy(transportOptions);
+        attractions = DtoLists.immutableCopy(attractions);
+        assumptions = DtoLists.immutableCopy(assumptions);
+    }
 }
