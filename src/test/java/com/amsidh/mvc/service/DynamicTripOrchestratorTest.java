@@ -6,7 +6,9 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.util.List;
+import java.util.concurrent.Executors;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -229,10 +231,14 @@ class DynamicTripOrchestratorTest {
                 .thenThrow(new RuntimeException("429: Rate limit reached. Please try again in 1ms."))
                 .thenReturn(new SupervisorDecision(NextAction.STOP, "Recovered", ""));
 
+        long started = System.nanoTime();
         TripResponse response = orchestrator.plan(VALID_REQUEST);
+        long elapsedMs = Duration.ofNanos(System.nanoTime() - started).toMillis();
 
         assertThat(response.status()).isEqualTo(WorkflowStatus.STOPPED);
         assertThat(response.message()).isEqualTo("Recovered");
+        // Ensures "1ms" is not misparsed as "1m" (which previously slept 20s).
+        assertThat(elapsedMs).isLessThan(2_000L);
     }
 
     @Test
@@ -347,5 +353,140 @@ class DynamicTripOrchestratorTest {
         assertThatThrownBy(() -> orchestrator.plan(VALID_REQUEST))
                 .isInstanceOf(RuntimeException.class)
                 .hasRootCauseInstanceOf(InterruptedException.class);
+    }
+
+    @Test
+    void plan_autoFinishesWithoutCallingSupervisorOnceReviewPasses() {
+        SupervisorAgent supervisor = mock(SupervisorAgent.class);
+        TripAgents agents = mock(TripAgents.class);
+        DynamicTripOrchestrator orchestrator = new DynamicTripOrchestrator(supervisor, agents, 12);
+
+        when(supervisor.decide(any(), anyList(), anySet(), anyInt())).thenReturn(
+                new SupervisorDecision(NextAction.RESEARCH, "Step 1", ""),
+                new SupervisorDecision(NextAction.BUDGET, "Step 2", ""),
+                new SupervisorDecision(NextAction.ITINERARY, "Step 3", ""),
+                new SupervisorDecision(NextAction.REVIEW, "Step 4", "")
+        );
+        when(agents.research(any(), anyString())).thenReturn(research());
+        when(agents.budget(any(), anyString())).thenReturn(budgetWithin());
+        when(agents.itinerary(any(), anyString())).thenReturn(itinerary());
+        when(agents.review(any(), anyString())).thenReturn(new ReviewResult(true, List.of(), List.of(), "Approved"));
+
+        TripResponse response = orchestrator.plan(VALID_REQUEST);
+
+        assertThat(response.status()).isEqualTo(WorkflowStatus.COMPLETED);
+        assertThat(response.executionTrace()).hasSize(5);
+        assertThat(response.executionTrace().getLast().action()).isEqualTo(NextAction.FINISH);
+        verify(supervisor, times(4)).decide(any(), anyList(), anySet(), anyInt());
+    }
+
+    @Test
+    void plan_fastPathRoutingSkipsAllSupervisorCallsOnHappyPath() {
+        SupervisorAgent supervisor = mock(SupervisorAgent.class);
+        TripAgents agents = mock(TripAgents.class);
+        DynamicTripOrchestrator orchestrator = new DynamicTripOrchestrator(supervisor, agents, 12, true, true);
+
+        when(agents.research(any(), anyString())).thenReturn(research());
+        when(agents.budget(any(), anyString())).thenReturn(budgetWithin());
+        when(agents.itinerary(any(), anyString())).thenReturn(itinerary());
+        when(agents.review(any(), anyString())).thenReturn(new ReviewResult(true, List.of(), List.of(), "Approved"));
+
+        TripResponse response = orchestrator.plan(VALID_REQUEST);
+
+        assertThat(response.status()).isEqualTo(WorkflowStatus.COMPLETED);
+        assertThat(response.executionTrace()).hasSize(5);
+        verifyNoInteractions(supervisor);
+        verify(agents, times(1)).research(any(), anyString());
+        verify(agents, times(1)).budget(any(), anyString());
+        verify(agents, times(1)).itinerary(any(), anyString());
+        verify(agents, times(1)).review(any(), anyString());
+    }
+
+    @Test
+    void plan_fastPathRoutingFallsBackToSupervisorOnRejectedReview() {
+        SupervisorAgent supervisor = mock(SupervisorAgent.class);
+        TripAgents agents = mock(TripAgents.class);
+        DynamicTripOrchestrator orchestrator = new DynamicTripOrchestrator(supervisor, agents, 12, true, true);
+
+        when(agents.research(any(), anyString())).thenReturn(research());
+        when(agents.budget(any(), anyString())).thenReturn(budgetWithin());
+        when(agents.itinerary(any(), anyString())).thenReturn(itinerary());
+        when(agents.review(any(), anyString())).thenReturn(
+                new ReviewResult(false, List.of("Pace too fast"), List.of("Slow down"), "Needs revision"),
+                new ReviewResult(true, List.of(), List.of(), "Approved")
+        );
+        when(supervisor.decide(any(), anyList(), anySet(), anyInt())).thenReturn(
+                new SupervisorDecision(NextAction.ITINERARY, "Fix pacing", "Reduce day 1 activities")
+        );
+
+        TripResponse response = orchestrator.plan(VALID_REQUEST);
+
+        assertThat(response.status()).isEqualTo(WorkflowStatus.COMPLETED);
+        // Only 1 supervisor call for the rejected review; all deterministic transitions bypassed supervisor.
+        verify(supervisor, times(1)).decide(any(), anyList(), anySet(), anyInt());
+    }
+
+    @Test
+    void plan_stopsEarlyOnRepeatedNonProgressingActions() {
+        SupervisorAgent supervisor = mock(SupervisorAgent.class);
+        TripAgents agents = mock(TripAgents.class);
+        DynamicTripOrchestrator orchestrator = new DynamicTripOrchestrator(supervisor, agents, 12);
+
+        when(supervisor.decide(any(), anyList(), anySet(), anyInt()))
+                .thenReturn(new SupervisorDecision(NextAction.RESEARCH, "Retry same", "Same instructions"));
+        when(agents.research(any(), anyString())).thenReturn(research());
+
+        TripResponse response = orchestrator.plan(VALID_REQUEST);
+
+        assertThat(response.status()).isEqualTo(WorkflowStatus.STOPPED);
+        assertThat(response.message()).contains("repeated non-progressing");
+        // Step 1 establishes research; steps 2 and 3 make no progress with identical action+instructions -> stop at 3.
+        assertThat(response.executionTrace()).hasSize(3);
+        verify(supervisor, times(3)).decide(any(), anyList(), anySet(), anyInt());
+    }
+
+    @Test
+    void plan_enforcesStepTimeoutAndPreservesPartialState() {
+        SupervisorAgent supervisor = mock(SupervisorAgent.class);
+        TripAgents agents = mock(TripAgents.class);
+        try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
+            DynamicTripOrchestrator orchestrator = new DynamicTripOrchestrator(
+                    supervisor, agents, 12, true, true,
+                    Duration.ofSeconds(5), Duration.ofMillis(120), pool
+            );
+            when(agents.research(any(), anyString())).thenReturn(research());
+            when(agents.budget(any(), anyString())).thenAnswer(inv -> {
+                Thread.sleep(2_000);
+                return budgetWithin();
+            });
+
+            TripResponse response = orchestrator.plan(VALID_REQUEST);
+
+            assertThat(response.status()).isEqualTo(WorkflowStatus.AGENT_ERROR);
+            assertThat(response.message()).contains("timed out");
+            assertThat(response.state().research()).isNotNull();
+            assertThat(response.state().budget()).isNull();
+        }
+    }
+
+    @Test
+    void plan_retriesTransient5xxErrorAndNeverRetries4xxClientError() {
+        SupervisorAgent supervisor = mock(SupervisorAgent.class);
+        TripAgents agents = mock(TripAgents.class);
+        DynamicTripOrchestrator orchestrator = new DynamicTripOrchestrator(supervisor, agents, 12);
+
+        when(supervisor.decide(any(), anyList(), anySet(), anyInt()))
+                .thenThrow(new RuntimeException("HTTP 503: Service Unavailable"))
+                .thenReturn(new SupervisorDecision(NextAction.STOP, "Recovered from 503", ""));
+        TripResponse recovered = orchestrator.plan(VALID_REQUEST);
+        assertThat(recovered.status()).isEqualTo(WorkflowStatus.STOPPED);
+        assertThat(recovered.message()).isEqualTo("Recovered from 503");
+
+        reset(supervisor);
+        when(supervisor.decide(any(), anyList(), anySet(), anyInt()))
+                .thenThrow(new RuntimeException("HTTP 400: Bad Request"));
+        TripResponse failed4xx = orchestrator.plan(VALID_REQUEST);
+        assertThat(failed4xx.status()).isEqualTo(WorkflowStatus.SUPERVISOR_ERROR);
+        verify(supervisor, times(1)).decide(any(), anyList(), anySet(), anyInt());
     }
 }

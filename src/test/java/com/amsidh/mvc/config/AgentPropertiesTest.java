@@ -9,6 +9,7 @@ import org.springframework.core.io.UrlResource;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -19,6 +20,31 @@ class AgentPropertiesTest {
         ClassPathResource prompt = new ClassPathResource("prompts/agent-user.txt");
         assertThatCode(() -> new AgentProperties.AgentSpec(prompt, prompt))
                 .doesNotThrowAnyException();
+    }
+
+    @Test
+    void agentSpec_cachesPromptContentAcrossCallsAndReloadsAfterClear() {
+        AgentProperties.clearPromptCache();
+        ClassPathResource system = new ClassPathResource("prompts/supervisor.txt");
+        ClassPathResource user = new ClassPathResource("prompts/supervisor-user.txt");
+
+        AgentProperties.AgentSpec spec = new AgentProperties.AgentSpec(system, user);
+        assertThat(AgentProperties.promptCacheSize()).isEqualTo(2);
+
+        String firstSystem = spec.systemPromptText();
+        String secondSystem = spec.systemPromptText();
+        String firstUser = spec.userPromptText();
+        String secondUser = spec.userPromptText();
+
+        assertThat(firstSystem).isNotBlank().isSameAs(secondSystem);
+        assertThat(firstUser).isNotBlank().isSameAs(secondUser);
+
+        // Reloads cleanly if cache is cleared/evicted.
+        AgentProperties.clearPromptCache();
+        assertThat(AgentProperties.promptCacheSize()).isZero();
+        String reloaded = spec.systemPromptText();
+        assertThat(reloaded).isEqualTo(firstSystem);
+        assertThat(AgentProperties.promptCacheSize()).isEqualTo(1);
     }
 
     @Test
