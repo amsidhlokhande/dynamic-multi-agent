@@ -367,6 +367,69 @@ class TripAgentsTest {
         assertThat(agents.researchCoalescedHits()).isGreaterThanOrEqualTo(1);
     }
 
+    @SuppressWarnings("unchecked")
+    @Test
+    void research_healthyWaiterRecoversWhenLeaderIsInterrupted() throws Exception {
+        ChatClient researchClient = mock(ChatClient.class);
+        ChatClient.ChatClientRequestSpec reqSpec = mock(ChatClient.ChatClientRequestSpec.class);
+        ChatClient.CallResponseSpec callSpec = mock(ChatClient.CallResponseSpec.class);
+        AtomicInteger invocations = new AtomicInteger();
+        CountDownLatch leaderEntered = new CountDownLatch(1);
+        CountDownLatch leaderRelease = new CountDownLatch(1);
+
+        when(researchClient.prompt()).thenReturn(reqSpec);
+        when(reqSpec.user(any(Consumer.class))).thenReturn(reqSpec);
+        when(reqSpec.call()).thenReturn(callSpec);
+        when(callSpec.entity(ResearchResult.class)).thenAnswer(inv -> {
+            if (invocations.incrementAndGet() == 1) {
+                leaderEntered.countDown();
+                try {
+                    leaderRelease.await(5, TimeUnit.SECONDS);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException("Leader interrupted", interrupted);
+                }
+                throw new IllegalStateException("Leader timed out", new InterruptedException("deadline"));
+            }
+            return sampleResearch();
+        });
+
+        TripAgents agents = new TripAgents(
+                researchClient,
+                mock(ChatClient.class),
+                mock(ChatClient.class),
+                mock(ChatClient.class),
+                dummyProperties(),
+                true,
+                16,
+                60,
+                5,
+                System::nanoTime
+        );
+        TripState state = TripState.start(new TripRequest("Mysore", 2, new BigDecimal("12000"), "Palace", 2, List.of(), null));
+
+        try (ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor()) {
+            Future<ResearchResult> leader = pool.submit(() -> agents.research(state, "Explore"));
+            assertThat(leaderEntered.await(5, TimeUnit.SECONDS)).isTrue();
+
+            Future<ResearchResult> waiter = pool.submit(() -> agents.research(state, "Explore"));
+            Thread.sleep(50);
+            leader.cancel(true);
+
+            ResearchResult waiterResult = waiter.get(5, TimeUnit.SECONDS);
+            assertThat(waiterResult.attractions()).hasSize(3);
+            assertThatThrownBy(() -> waiterResult.attractions().clear())
+                    .isInstanceOf(UnsupportedOperationException.class);
+        }
+
+        assertThat(invocations.get()).isEqualTo(2);
+        assertThat(agents.researchCoalescedHits()).isEqualTo(1);
+        assertThat(agents.researchCacheSize()).isEqualTo(1);
+        // Subsequent call hits the cache populated by the recovered waiter.
+        agents.research(state, "Explore");
+        assertThat(invocations.get()).isEqualTo(2);
+    }
+
     @Test
     void researchCacheKey_distinguishesNormalizedFieldsWithoutSeparatorCollisions() {
         TripRequest a = new TripRequest("Jaipur|2", 3, new BigDecimal("10000"), "a", 1, List.of(), null);

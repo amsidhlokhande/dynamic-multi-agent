@@ -24,6 +24,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
@@ -179,7 +180,7 @@ public class TripAgents {
         CompletableFuture<ResearchResult> existing = inFlightResearch.putIfAbsent(cacheKey, promise);
         if (existing != null) {
             coalescedHits.incrementAndGet();
-            return awaitInFlight(existing);
+            return awaitInFlight(existing, cacheKey, state, instructions);
         }
 
         cacheMisses.incrementAndGet();
@@ -220,7 +221,12 @@ public class TripAgents {
         return result;
     }
 
-    private ResearchResult awaitInFlight(CompletableFuture<ResearchResult> inFlight) {
+    private ResearchResult awaitInFlight(
+            CompletableFuture<ResearchResult> inFlight,
+            String cacheKey,
+            TripState state,
+            String instructions
+    ) {
         try {
             return inFlight.get(coalesceWaitMillis, TimeUnit.MILLISECONDS);
         } catch (InterruptedException interrupted) {
@@ -228,8 +234,17 @@ public class TripAgents {
             throw new IllegalStateException("Interrupted while waiting for coalesced research call.", interrupted);
         } catch (TimeoutException timeout) {
             throw new IllegalStateException("Timed out waiting for coalesced research call.", timeout);
+        } catch (CancellationException cancelled) {
+            if (!Thread.currentThread().isInterrupted()) {
+                return executeFallbackResearch(cacheKey, state, instructions);
+            }
+            throw new IllegalStateException("Coalesced research call was cancelled.", cancelled);
         } catch (ExecutionException ex) {
             Throwable cause = ex.getCause();
+            // Do not leak a cancelled/timed-out leader's interruption to a healthy waiter.
+            if (isCancellationOrInterruption(cause) && !Thread.currentThread().isInterrupted()) {
+                return executeFallbackResearch(cacheKey, state, instructions);
+            }
             if (cause instanceof RuntimeException runtime) {
                 throw runtime;
             }
@@ -238,6 +253,31 @@ public class TripAgents {
             }
             throw new IllegalStateException("Coalesced research call failed.", cause);
         }
+    }
+
+    private ResearchResult executeFallbackResearch(
+            String cacheKey,
+            TripState state,
+            String instructions
+    ) {
+        ResearchResult cached = getCachedResearch(cacheKey);
+        if (cached != null) {
+            cacheHits.incrementAndGet();
+            return cached;
+        }
+        ResearchResult immutable = immutableResearchCopy(executeResearch(state, instructions));
+        putCachedResearch(cacheKey, immutable);
+        return immutable;
+    }
+
+    private static boolean isCancellationOrInterruption(Throwable ex) {
+        int depth = 0;
+        for (Throwable current = ex; current != null && depth < 16; current = current.getCause(), depth++) {
+            if (current instanceof InterruptedException || current instanceof CancellationException) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public BudgetResult budget(
