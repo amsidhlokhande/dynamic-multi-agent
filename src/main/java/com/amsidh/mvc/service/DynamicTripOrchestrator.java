@@ -4,15 +4,30 @@ import com.amsidh.mvc.dto.*;
 import com.amsidh.mvc.util.TripChecks;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.net.ConnectException;
+import java.net.SocketTimeoutException;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -25,28 +40,68 @@ public class DynamicTripOrchestrator {
     private static final Logger log =
             LoggerFactory.getLogger(DynamicTripOrchestrator.class);
     private static final int MAX_TRANSIENT_RETRIES = 2;
-    private static final long DEFAULT_RATE_LIMIT_WAIT_MS = 3_000L;
+    private static final int MAX_CONSECUTIVE_NO_PROGRESS_REPEATS = 3;
+    private static final long DEFAULT_RATE_LIMIT_WAIT_MS = 2_000L;
     private static final long MAX_RATE_LIMIT_WAIT_MS = 20_000L;
+    private static final long TRANSIENT_BASE_BACKOFF_MS = 250L;
+    private static final long TRANSIENT_JITTER_MS = 150L;
+    private static final long JSON_RETRY_BASE_MS = 150L;
+    private static final Duration DEFAULT_WORKFLOW_TIMEOUT = Duration.ofSeconds(180);
+    private static final Duration DEFAULT_STEP_TIMEOUT = Duration.ofSeconds(60);
+
+    // Virtual threads are lightweight daemon threads with zero idle pool overhead.
+    private static final ExecutorService DEFAULT_EXECUTOR = Executors.newThreadPerTaskExecutor(
+            Thread.ofVirtual().name("trip-agent-default-", 0).factory()
+    );
+
     private static final Pattern RETRY_AFTER_MIN_SEC =
-            Pattern.compile("try again in\\s+(\\d+)m(?:\\s*(\\d+(?:\\.\\d+)?)s)?", Pattern.CASE_INSENSITIVE);
+            Pattern.compile("try again in\\s+(\\d+)m(?!s)(?:\\s*(\\d+(?:\\.\\d+)?)s\\b)?", Pattern.CASE_INSENSITIVE);
     private static final Pattern RETRY_AFTER_SECONDS =
-            Pattern.compile("try again in\\s+(\\d+(?:\\.\\d+)?)s", Pattern.CASE_INSENSITIVE);
+            Pattern.compile("try again in\\s+(\\d+(?:\\.\\d+)?)s\\b", Pattern.CASE_INSENSITIVE);
     private static final Pattern RETRY_AFTER_MS =
-            Pattern.compile("try again in\\s+(\\d+(?:\\.\\d+)?)ms", Pattern.CASE_INSENSITIVE);
+            Pattern.compile("try again in\\s+(\\d+(?:\\.\\d+)?)ms\\b", Pattern.CASE_INSENSITIVE);
     private static final Pattern HTTP_429_STATUS =
             Pattern.compile("(?:^|\\bHTTP\\s*)429\\s*:", Pattern.CASE_INSENSITIVE);
+    private static final Pattern HTTP_5XX_STATUS =
+            Pattern.compile("(?:^|\\bHTTP\\s*)(?:500|502|503|504)(?=\\s*:|\\b)", Pattern.CASE_INSENSITIVE);
+    private static final Pattern HTTP_4XX_NON_RETRYABLE =
+            Pattern.compile("(?:^|\\bHTTP\\s*)(?:400|401|403|404|405|422)(?=\\s*:|\\b)", Pattern.CASE_INSENSITIVE);
+    private static final Pattern WHITESPACE = Pattern.compile("\\s+");
 
     private final SupervisorAgent supervisor;
     private final TripAgents agents;
     private final int maxSteps;
     private final boolean includeExecutionTrace;
+    private final boolean fastPathRouting;
+    private final long workflowTimeoutNanos;
+    private final long stepTimeoutNanos;
+    private final ExecutorService executor;
 
     public DynamicTripOrchestrator(
             SupervisorAgent supervisor,
             TripAgents agents,
             int maxSteps
     ) {
-        this(supervisor, agents, maxSteps, true);
+        this(supervisor, agents, maxSteps, true, false, DEFAULT_WORKFLOW_TIMEOUT, DEFAULT_STEP_TIMEOUT, DEFAULT_EXECUTOR);
+    }
+
+    public DynamicTripOrchestrator(
+            SupervisorAgent supervisor,
+            TripAgents agents,
+            int maxSteps,
+            boolean includeExecutionTrace
+    ) {
+        this(supervisor, agents, maxSteps, includeExecutionTrace, false, DEFAULT_WORKFLOW_TIMEOUT, DEFAULT_STEP_TIMEOUT, DEFAULT_EXECUTOR);
+    }
+
+    public DynamicTripOrchestrator(
+            SupervisorAgent supervisor,
+            TripAgents agents,
+            int maxSteps,
+            boolean includeExecutionTrace,
+            boolean fastPathRouting
+    ) {
+        this(supervisor, agents, maxSteps, includeExecutionTrace, fastPathRouting, DEFAULT_WORKFLOW_TIMEOUT, DEFAULT_STEP_TIMEOUT, DEFAULT_EXECUTOR);
     }
 
     @Autowired
@@ -54,11 +109,47 @@ public class DynamicTripOrchestrator {
             SupervisorAgent supervisor,
             TripAgents agents,
             @Value("${trip.workflow.max-steps:12}") int maxSteps,
-            @Value("${trip.api.include-execution-trace:true}") boolean includeExecutionTrace
+            @Value("${trip.api.include-execution-trace:true}") boolean includeExecutionTrace,
+            @Value("${trip.workflow.fast-path-routing:false}") boolean fastPathRouting,
+            @Value("${trip.workflow.timeout-seconds:180}") long workflowTimeoutSeconds,
+            @Value("${trip.workflow.step-timeout-seconds:60}") long stepTimeoutSeconds,
+            @Qualifier("tripAgentExecutor") ExecutorService executor
+    ) {
+        this(
+                supervisor,
+                agents,
+                maxSteps,
+                includeExecutionTrace,
+                fastPathRouting,
+                Duration.ofSeconds(workflowTimeoutSeconds),
+                Duration.ofSeconds(stepTimeoutSeconds),
+                executor
+        );
+    }
+
+    public DynamicTripOrchestrator(
+            SupervisorAgent supervisor,
+            TripAgents agents,
+            int maxSteps,
+            boolean includeExecutionTrace,
+            boolean fastPathRouting,
+            Duration workflowTimeout,
+            Duration stepTimeout,
+            ExecutorService executor
     ) {
         if (maxSteps < 1) {
             throw new IllegalArgumentException(
                     "trip.workflow.max-steps must be positive."
+            );
+        }
+        if (workflowTimeout == null || workflowTimeout.isZero() || workflowTimeout.isNegative()) {
+            throw new IllegalArgumentException(
+                    "trip.workflow.timeout-seconds must be positive."
+            );
+        }
+        if (stepTimeout == null || stepTimeout.isZero() || stepTimeout.isNegative()) {
+            throw new IllegalArgumentException(
+                    "trip.workflow.step-timeout-seconds must be positive."
             );
         }
 
@@ -66,66 +157,118 @@ public class DynamicTripOrchestrator {
         this.agents = agents;
         this.maxSteps = maxSteps;
         this.includeExecutionTrace = includeExecutionTrace;
+        this.fastPathRouting = fastPathRouting;
+        this.workflowTimeoutNanos = workflowTimeout.toNanos();
+        this.stepTimeoutNanos = stepTimeout.toNanos();
+        this.executor = Objects.requireNonNull(executor, "executor must not be null");
     }
 
     public TripResponse plan(TripRequest request) {
         validateRequest(request);
 
+        long deadlineNanos = System.nanoTime() + workflowTimeoutNanos;
         // State is local to this request.
         TripState state = TripState.start(request);
         List<WorkflowStep> history = new ArrayList<>();
+        String lastActionKey = null;
+        int consecutiveNoProgressRepeats = 0;
 
-        log.info(
-                "Workflow started: destination={}, days={}, budget={}, {}",
-                TripChecks.sanitizeForLog(request.destination()),
-                request.numberOfDays(),
-                request.budget(),
-                TripChecks.partySummary(request)
-        );
+        if (log.isInfoEnabled()) {
+            log.info(
+                    "Workflow started: destination={}, days={}, budget={}, fastPath={}, {}",
+                    TripChecks.sanitizeForLog(request.destination()),
+                    request.numberOfDays(),
+                    request.budget(),
+                    fastPathRouting,
+                    TripChecks.partySummary(request)
+            );
+        }
 
         for (int step = 1; step <= maxSteps; step++) {
-            Set<NextAction> allowed = allowedActions(state);
-
-            SupervisorDecision decision;
-
-            try {
-                int currentStep = step;
-                TripState currentState = state;
-                List<WorkflowStep> historySnapshot = List.copyOf(history);
-                Set<NextAction> allowedSnapshot = Set.copyOf(allowed);
-                decision = callWithRetry(
-                        () -> supervisor.decide(
-                                currentState,
-                                historySnapshot,
-                                allowedSnapshot,
-                                maxSteps - currentStep + 1
-                        ),
-                        "Supervisor step " + step
-                );
-            } catch (RuntimeException exception) {
-                if (Thread.currentThread().isInterrupted() || hasInterruptedCause(exception)) {
-                    throw exception;
+            if (remainingMillis(deadlineNanos) <= 0L) {
+                if (TripChecks.complete(state)) {
+                    return response(
+                            WorkflowStatus.COMPLETED,
+                            "Estimated plan completed before timeout. "
+                                    + "Prices and availability are unverified.",
+                            state,
+                            history
+                    );
                 }
-                log.error(
-                        "Supervisor failed at step {}",
-                        step,
-                        exception
-                );
-
+                log.warn("Workflow deadline reached before step {}", step);
                 return response(
-                        WorkflowStatus.SUPERVISOR_ERROR,
-                        "The supervisor call or output conversion failed.",
+                        WorkflowStatus.STEP_LIMIT_REACHED,
+                        "Workflow timed out before completing an approved plan.",
                         state,
                         history
                 );
             }
 
-            if (!validDecision(decision, allowed)) {
-                log.warn(
-                        "Invalid supervisor decision at step {}: {}",
+            List<String> itineraryIssues = TripChecks.itineraryIssues(state);
+            boolean itineraryValid = itineraryIssues.isEmpty();
+            boolean complete = isComplete(state, itineraryValid);
+            Set<NextAction> allowed = allowedActions(state, itineraryValid, complete);
+
+            SupervisorDecision decision = fastPathDecision(state, itineraryValid, complete);
+
+            if (decision == null) {
+                try {
+                    int currentStep = step;
+                    TripState currentState = state;
+                    List<WorkflowStep> historySnapshot = List.copyOf(history);
+                    Set<NextAction> allowedSnapshot = Set.copyOf(EnumSet.copyOf(allowed));
+                    decision = callWithRetry(
+                            () -> supervisor.decide(
+                                    currentState,
+                                    historySnapshot,
+                                    allowedSnapshot,
+                                    maxSteps - currentStep + 1
+                            ),
+                            "Supervisor step " + step,
+                            deadlineNanos
+                    );
+                } catch (StepTimeoutException timeout) {
+                    log.error("Supervisor timed out at step {}", step, timeout);
+                    return response(
+                            WorkflowStatus.SUPERVISOR_ERROR,
+                            "The supervisor call timed out.",
+                            state,
+                            history
+                    );
+                } catch (RuntimeException exception) {
+                    if (Thread.currentThread().isInterrupted() || hasInterruptedCause(exception)) {
+                        throw exception;
+                    }
+                    log.error(
+                            "Supervisor failed at step {}",
+                            step,
+                            exception
+                    );
+
+                    return response(
+                            WorkflowStatus.SUPERVISOR_ERROR,
+                            "The supervisor call or output conversion failed.",
+                            state,
+                            history
+                    );
+                }
+            } else if (log.isDebugEnabled()) {
+                log.debug(
+                        "Fast-path step {}: action={}, reason={}",
                         step,
-                        TripChecks.sanitizeForLog(decision)
+                        decision.action(),
+                        decision.reason()
                 );
+            }
+
+            if (!validDecision(decision, allowed)) {
+                if (log.isWarnEnabled()) {
+                    log.warn(
+                            "Invalid supervisor decision at step {}: {}",
+                            step,
+                            TripChecks.sanitizeForLog(decision)
+                    );
+                }
 
                 return response(
                         WorkflowStatus.INVALID_DECISION,
@@ -135,6 +278,9 @@ public class DynamicTripOrchestrator {
                 );
             }
 
+            String preProgressTag = progressTag(state, itineraryIssues);
+            String actionKey = decision.action() + "|" + normalizeInstructions(decision.instructions());
+
             history.add(new WorkflowStep(
                     step,
                     decision.action(),
@@ -142,30 +288,36 @@ public class DynamicTripOrchestrator {
                     decision.instructions()
             ));
 
-            log.info(
-                    "Step {}: action={}, reason={}, instructions={}",
-                    step,
-                    decision.action(),
-                    TripChecks.sanitizeForLog(decision.reason()),
-                    TripChecks.sanitizeForLog(decision.instructions())
-            );
+            if (log.isInfoEnabled()) {
+                log.info(
+                        "Step {}: action={}, reason={}, instructions={}",
+                        step,
+                        decision.action(),
+                        TripChecks.sanitizeForLog(decision.reason()),
+                        TripChecks.sanitizeForLog(decision.instructions())
+                );
+            }
 
             long started = System.nanoTime();
+            List<String> postItineraryIssues = itineraryIssues;
 
             try {
                 TripState currentState = state;
                 String stepLabel = decision.action() + " step " + step;
+                String instructions = decision.instructions();
                 switch (decision.action()) {
                     case RESEARCH -> {
                         ResearchResult research = callWithRetry(
                                 () -> agents.research(
                                         currentState,
-                                        decision.instructions()
+                                        instructions
                                 ),
-                                stepLabel
+                                stepLabel,
+                                deadlineNanos
                         );
 
                         state = state.withResearch(research);
+                        postItineraryIssues = TripChecks.itineraryIssues(state);
 
                         log.info(
                                 "Research generated: accommodationOptions={}, "
@@ -180,12 +332,14 @@ public class DynamicTripOrchestrator {
                         BudgetResult budget = callWithRetry(
                                 () -> agents.budget(
                                         currentState,
-                                        decision.instructions()
+                                        instructions
                                 ),
-                                stepLabel
+                                stepLabel,
+                                deadlineNanos
                         );
 
                         state = state.withBudget(budget);
+                        postItineraryIssues = TripChecks.itineraryIssues(state);
 
                         log.info(
                                 "Java-calculated rooms={}, vehicles={}, total={}, maximum={}, "
@@ -203,34 +357,41 @@ public class DynamicTripOrchestrator {
                                 callWithRetry(
                                         () -> agents.itinerary(
                                                 currentState,
-                                                decision.instructions()
+                                                instructions
                                         ),
-                                        stepLabel
+                                        stepLabel,
+                                        deadlineNanos
                                 )
                         );
+                        postItineraryIssues = TripChecks.itineraryIssues(state);
 
-                        log.info(
-                                "Itinerary validation issues: {}",
-                                TripChecks.sanitizeForLog(TripChecks.itineraryIssues(state))
-                        );
+                        if (log.isInfoEnabled()) {
+                            log.info(
+                                    "Itinerary validation issues: {}",
+                                    TripChecks.sanitizeForLog(postItineraryIssues)
+                            );
+                        }
                     }
 
                     case REVIEW -> {
                         ReviewResult review = callWithRetry(
                                 () -> agents.review(
                                         currentState,
-                                        decision.instructions()
+                                        instructions
                                 ),
-                                stepLabel
+                                stepLabel,
+                                deadlineNanos
                         );
 
                         state = state.withReview(review);
 
-                        log.info(
-                                "Review valid={}, issues={}",
-                                review.valid(),
-                                TripChecks.sanitizeForLog(review.issues())
-                        );
+                        if (log.isInfoEnabled()) {
+                            log.info(
+                                    "Review valid={}, issues={}",
+                                    review.valid(),
+                                    TripChecks.sanitizeForLog(review.issues())
+                            );
+                        }
                     }
 
                     case FINISH -> {
@@ -252,6 +413,14 @@ public class DynamicTripOrchestrator {
                         );
                     }
                 }
+            } catch (StepTimeoutException timeout) {
+                log.error("Action {} timed out at step {}", decision.action(), step, timeout);
+                return response(
+                        WorkflowStatus.AGENT_ERROR,
+                        "The selected agent timed out.",
+                        state,
+                        history
+                );
             } catch (RuntimeException exception) {
                 if (Thread.currentThread().isInterrupted() || hasInterruptedCause(exception)) {
                     throw exception;
@@ -276,6 +445,28 @@ public class DynamicTripOrchestrator {
                     step,
                     (System.nanoTime() - started) / 1_000_000
             );
+
+            String postProgressTag = progressTag(state, postItineraryIssues);
+            if (actionKey.equals(lastActionKey) && preProgressTag.equals(postProgressTag)) {
+                consecutiveNoProgressRepeats++;
+                if (consecutiveNoProgressRepeats >= MAX_CONSECUTIVE_NO_PROGRESS_REPEATS) {
+                    log.warn(
+                            "Stopping workflow at step {} after {} repeated non-progressing {} steps",
+                            step,
+                            consecutiveNoProgressRepeats,
+                            decision.action()
+                    );
+                    return response(
+                            WorkflowStatus.STOPPED,
+                            "Stopped after repeated non-progressing " + decision.action() + " steps.",
+                            state,
+                            history
+                    );
+                }
+            } else {
+                lastActionKey = actionKey;
+                consecutiveNoProgressRepeats = 1;
+            }
         }
 
         // The final permitted action may have been a successful review.
@@ -297,7 +488,58 @@ public class DynamicTripOrchestrator {
         );
     }
 
-    private Set<NextAction> allowedActions(TripState state) {
+    /**
+     * Always skips the redundant supervisor call when every check has already passed (FINISH).
+     * When {@code fastPathRouting} is enabled, also bypasses supervisor LLM calls for strictly
+     * deterministic initial transitions while delegating all judgment/recovery paths to the supervisor.
+     */
+    private SupervisorDecision fastPathDecision(
+            TripState state,
+            boolean itineraryValid,
+            boolean complete
+    ) {
+        if (complete) {
+            return new SupervisorDecision(
+                    NextAction.FINISH,
+                    "All checks passed and review approved.",
+                    ""
+            );
+        }
+        if (!fastPathRouting) {
+            return null;
+        }
+        if (state.research() == null) {
+            return new SupervisorDecision(
+                    NextAction.RESEARCH,
+                    "Initial research required.",
+                    "Generate grounded accommodation, transport, attraction, and food estimates within the INR budget."
+            );
+        }
+        if (state.budget() == null) {
+            return new SupervisorDecision(
+                    NextAction.BUDGET,
+                    "Budget selection required after research.",
+                    "Select accommodation, transport, and attraction IDs from current research to fit the party and budget."
+            );
+        }
+        if (state.budget().withinBudget() && state.itinerary() == null) {
+            return new SupervisorDecision(
+                    NextAction.ITINERARY,
+                    "Itinerary creation required after valid budget.",
+                    "Build a day-by-day itinerary scheduling each selected attraction exactly once."
+            );
+        }
+        if (itineraryValid && state.review() == null) {
+            return new SupervisorDecision(
+                    NextAction.REVIEW,
+                    "Review required after valid itinerary.",
+                    "Evaluate pacing, preferences, meal consistency, and tradeoff clarity."
+            );
+        }
+        return null;
+    }
+
+    private Set<NextAction> allowedActions(TripState state, boolean itineraryValid, boolean complete) {
         EnumSet<NextAction> allowed = EnumSet.of(
                 NextAction.RESEARCH,
                 NextAction.STOP
@@ -307,20 +549,49 @@ public class DynamicTripOrchestrator {
             allowed.add(NextAction.BUDGET);
         }
 
-        if (state.budget() != null
-                && state.budget().withinBudget()) {
+        if (state.budget() != null && state.budget().withinBudget()) {
             allowed.add(NextAction.ITINERARY);
         }
 
-        if (TripChecks.itineraryIssues(state).isEmpty()) {
+        if (itineraryValid) {
             allowed.add(NextAction.REVIEW);
         }
 
-        if (TripChecks.complete(state)) {
+        if (complete) {
             allowed.add(NextAction.FINISH);
         }
 
         return allowed;
+    }
+
+    private static boolean isComplete(TripState state, boolean itineraryValid) {
+        return state.research() != null
+                && state.budget() != null
+                && state.budget().withinBudget()
+                && itineraryValid
+                && state.review() != null
+                && state.review().valid()
+                && state.review().issues() != null
+                && state.review().issues().isEmpty();
+    }
+
+    private static String progressTag(TripState state, List<String> itineraryIssues) {
+        boolean hasResearch = state.research() != null;
+        boolean hasBudget = state.budget() != null;
+        boolean withinBudget = hasBudget && state.budget().withinBudget();
+        boolean hasItinerary = state.itinerary() != null;
+        boolean hasReview = state.review() != null;
+        boolean reviewValid = hasReview && state.review().valid();
+        int reviewIssueCount = hasReview && state.review().issues() != null ? state.review().issues().size() : -1;
+        return hasResearch + ":" + hasBudget + ":" + withinBudget + ":" + hasItinerary
+                + ":" + itineraryIssues.size() + ":" + hasReview + ":" + reviewValid + ":" + reviewIssueCount;
+    }
+
+    private static String normalizeInstructions(String instructions) {
+        if (instructions == null || instructions.isBlank()) {
+            return "";
+        }
+        return WHITESPACE.matcher(instructions.trim()).replaceAll(" ").toLowerCase(Locale.ROOT);
     }
 
     private boolean validDecision(
@@ -392,24 +663,48 @@ public class DynamicTripOrchestrator {
         }
     }
 
-    private <T> T callWithRetry(Supplier<T> call, String label) {
+    private <T> T callWithRetry(Supplier<T> call, String label, long deadlineNanos) {
         int attempt = 0;
         while (true) {
+            long budgetMs = effectiveCallTimeoutMs(deadlineNanos);
+            if (budgetMs <= 0L) {
+                throw new StepTimeoutException(label + " exceeded workflow deadline.");
+            }
             try {
-                return call.get();
+                return executeWithTimeout(call, label, budgetMs);
             } catch (RuntimeException ex) {
+                if (Thread.currentThread().isInterrupted() || hasInterruptedCause(ex)) {
+                    throw ex;
+                }
+                if (ex instanceof StepTimeoutException || isNonRetryableClientError(ex)) {
+                    throw ex;
+                }
                 boolean rateLimited = isRateLimitException(ex);
-                boolean badJson = isJsonParseException(ex);
-                int maxRetriesForError = rateLimited ? MAX_TRANSIENT_RETRIES : (badJson ? 1 : 0);
+                boolean transientFailure = !rateLimited && isTransientNetworkOrServerException(ex);
+                boolean badJson = !rateLimited && !transientFailure && isJsonParseException(ex);
+                int maxRetriesForError = (rateLimited || transientFailure)
+                        ? MAX_TRANSIENT_RETRIES
+                        : (badJson ? 1 : 0);
                 if (attempt >= maxRetriesForError) {
                     throw ex;
                 }
                 attempt++;
-                long waitMs = rateLimited ? parseRateLimitWaitMs(ex) : 250L;
+                long waitMs = computeBackoffMs(ex, rateLimited, transientFailure, attempt);
+                long remainingMs = remainingMillis(deadlineNanos);
+                if (waitMs >= remainingMs) {
+                    log.warn(
+                            "{} failed ({}); skipping retry because backoff {} ms exceeds remaining deadline {} ms",
+                            label,
+                            failureKind(rateLimited, transientFailure),
+                            waitMs,
+                            remainingMs
+                    );
+                    throw ex;
+                }
                 log.warn(
                         "{} failed ({}); retrying attempt {}/{} in {} ms",
                         label,
-                        rateLimited ? "rate limit" : "malformed JSON",
+                        failureKind(rateLimited, transientFailure),
                         attempt,
                         maxRetriesForError,
                         waitMs
@@ -419,26 +714,127 @@ public class DynamicTripOrchestrator {
         }
     }
 
-    private boolean isRateLimitException(Throwable ex) {
-        // First pass: never retry hard billing/quota exhaustion anywhere in the cause chain.
+    private <T> T executeWithTimeout(Supplier<T> call, String label, long timeoutMs) {
+        Map<String, String> mdcContext = MDC.getCopyOfContextMap();
+        Future<T> future = executor.submit(() -> {
+            if (mdcContext != null) {
+                MDC.setContextMap(mdcContext);
+            }
+            try {
+                return call.get();
+            } finally {
+                MDC.clear();
+            }
+        });
+        try {
+            return future.get(timeoutMs, TimeUnit.MILLISECONDS);
+        } catch (TimeoutException timeout) {
+            future.cancel(true);
+            throw new StepTimeoutException(label + " timed out after " + timeoutMs + " ms.", timeout);
+        } catch (InterruptedException interrupted) {
+            future.cancel(true);
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Interrupted while executing " + label + ".", interrupted);
+        } catch (ExecutionException ex) {
+            Throwable cause = ex.getCause();
+            if (cause instanceof RuntimeException runtime) {
+                throw runtime;
+            }
+            if (cause instanceof Error error) {
+                throw error;
+            }
+            if (cause instanceof InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException("Interrupted while executing " + label + ".", interrupted);
+            }
+            throw new IllegalStateException(label + " failed.", cause);
+        }
+    }
+
+    private long effectiveCallTimeoutMs(long deadlineNanos) {
+        long remainingMs = remainingMillis(deadlineNanos);
+        long stepMs = TimeUnit.NANOSECONDS.toMillis(stepTimeoutNanos);
+        return Math.min(remainingMs, stepMs);
+    }
+
+    private static long remainingMillis(long deadlineNanos) {
+        return TimeUnit.NANOSECONDS.toMillis(deadlineNanos - System.nanoTime());
+    }
+
+    private long computeBackoffMs(Throwable ex, boolean rateLimited, boolean transientFailure, int attempt) {
+        if (rateLimited) {
+            long parsed = parseRateLimitWaitMs(ex, attempt);
+            long jitter = ThreadLocalRandom.current().nextLong(0L, 100L);
+            return Math.min(MAX_RATE_LIMIT_WAIT_MS, parsed + jitter);
+        }
+        if (transientFailure) {
+            long exp = TRANSIENT_BASE_BACKOFF_MS * (1L << Math.min(attempt - 1, 5));
+            long jitter = ThreadLocalRandom.current().nextLong(0L, TRANSIENT_JITTER_MS);
+            return Math.min(MAX_RATE_LIMIT_WAIT_MS, exp + jitter);
+        }
+        return JSON_RETRY_BASE_MS + ThreadLocalRandom.current().nextLong(0L, 100L);
+    }
+
+    private static String failureKind(boolean rateLimited, boolean transientFailure) {
+        if (rateLimited) {
+            return "rate limit";
+        }
+        if (transientFailure) {
+            return "transient server/network error";
+        }
+        return "malformed JSON";
+    }
+
+    private boolean isNonRetryableClientError(Throwable ex) {
+        if (ex instanceof IllegalArgumentException
+                || ex instanceof NullPointerException
+                || ex instanceof ResponseStatusException) {
+            return true;
+        }
         for (Throwable current = ex; current != null; current = current.getCause()) {
             String msg = current.getMessage();
             if (msg != null) {
-                String lower = msg.toLowerCase(java.util.Locale.ROOT);
+                String lower = msg.toLowerCase(Locale.ROOT);
                 if (lower.contains("no credits remaining")
                         || lower.contains("insufficient_quota")
                         || lower.contains("billing_not_active")
-                        || lower.contains("quota exceeded")) {
-                    return false;
+                        || lower.contains("quota exceeded")
+                        || HTTP_4XX_NON_RETRYABLE.matcher(msg).find()) {
+                    return true;
                 }
             }
         }
+        return false;
+    }
+
+    private boolean isRateLimitException(Throwable ex) {
         for (Throwable current = ex; current != null; current = current.getCause()) {
             String name = current.getClass().getSimpleName();
             String msg = current.getMessage();
             if ("RateLimitException".equals(name)
                     || (msg != null && (HTTP_429_STATUS.matcher(msg).find()
-                    || msg.toLowerCase(java.util.Locale.ROOT).contains("rate limit reached")))) {
+                    || msg.toLowerCase(Locale.ROOT).contains("rate limit reached")))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean isTransientNetworkOrServerException(Throwable ex) {
+        for (Throwable current = ex; current != null; current = current.getCause()) {
+            if (current instanceof SocketTimeoutException
+                    || current instanceof ConnectException
+                    || current instanceof TimeoutException) {
+                return true;
+            }
+            String name = current.getClass().getSimpleName();
+            if ("InternalServerException".equals(name)
+                    || "ServiceUnavailableException".equals(name)
+                    || "ResourceAccessException".equals(name)) {
+                return true;
+            }
+            String msg = current.getMessage();
+            if (msg != null && HTTP_5XX_STATUS.matcher(msg).find()) {
                 return true;
             }
         }
@@ -457,31 +853,31 @@ public class DynamicTripOrchestrator {
         return false;
     }
 
-    private long parseRateLimitWaitMs(Throwable ex) {
+    private long parseRateLimitWaitMs(Throwable ex, int attempt) {
         for (Throwable current = ex; current != null; current = current.getCause()) {
             String message = current.getMessage();
             if (message == null) {
                 continue;
             }
+            Matcher msMatcher = RETRY_AFTER_MS.matcher(message);
+            if (msMatcher.find()) {
+                long parsed = (long) Math.ceil(Double.parseDouble(msMatcher.group(1))) + 100L;
+                return Math.clamp(parsed, 100L, MAX_RATE_LIMIT_WAIT_MS);
+            }
             Matcher minSecMatcher = RETRY_AFTER_MIN_SEC.matcher(message);
             if (minSecMatcher.find()) {
                 double minutes = Double.parseDouble(minSecMatcher.group(1));
                 double seconds = minSecMatcher.group(2) == null ? 0.0 : Double.parseDouble(minSecMatcher.group(2));
-                long parsed = (long) Math.ceil((minutes * 60.0 + seconds) * 1000.0) + 500L;
-                return Math.clamp(parsed, 500L, MAX_RATE_LIMIT_WAIT_MS);
-            }
-            Matcher msMatcher = RETRY_AFTER_MS.matcher(message);
-            if (msMatcher.find()) {
-                long parsed = (long) Math.ceil(Double.parseDouble(msMatcher.group(1))) + 500L;
-                return Math.clamp(parsed, 500L, MAX_RATE_LIMIT_WAIT_MS);
+                long parsed = (long) Math.ceil((minutes * 60.0 + seconds) * 1000.0) + 100L;
+                return Math.clamp(parsed, 100L, MAX_RATE_LIMIT_WAIT_MS);
             }
             Matcher secMatcher = RETRY_AFTER_SECONDS.matcher(message);
             if (secMatcher.find()) {
-                long parsed = (long) Math.ceil(Double.parseDouble(secMatcher.group(1)) * 1000.0) + 500L;
-                return Math.clamp(parsed, 500L, MAX_RATE_LIMIT_WAIT_MS);
+                long parsed = (long) Math.ceil(Double.parseDouble(secMatcher.group(1)) * 1000.0) + 100L;
+                return Math.clamp(parsed, 100L, MAX_RATE_LIMIT_WAIT_MS);
             }
         }
-        return DEFAULT_RATE_LIMIT_WAIT_MS;
+        return Math.min(MAX_RATE_LIMIT_WAIT_MS, DEFAULT_RATE_LIMIT_WAIT_MS * (1L << Math.min(attempt - 1, 3)));
     }
 
     private static boolean hasInterruptedCause(Throwable ex) {
@@ -516,5 +912,15 @@ public class DynamicTripOrchestrator {
                 state,
                 includeExecutionTrace ? List.copyOf(history) : List.of()
         );
+    }
+
+    private static final class StepTimeoutException extends RuntimeException {
+        StepTimeoutException(String message) {
+            super(message);
+        }
+
+        StepTimeoutException(String message, Throwable cause) {
+            super(message, cause);
+        }
     }
 }

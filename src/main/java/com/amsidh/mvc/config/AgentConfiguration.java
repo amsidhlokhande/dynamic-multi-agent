@@ -6,9 +6,19 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
 @Configuration(proxyBeanMethods = false)
 @EnableConfigurationProperties({AgentProperties.class, ApiSecurityProperties.class})
 public class AgentConfiguration {
+
+    @Bean(name = "tripAgentExecutor", destroyMethod = "close")
+    ExecutorService tripAgentExecutor() {
+        return Executors.newThreadPerTaskExecutor(
+                Thread.ofVirtual().name("trip-agent-", 0).factory()
+        );
+    }
 
     @Bean("researchClient")
     ChatClient researchClient(ChatModel model, AgentProperties properties) {
@@ -37,7 +47,7 @@ public class AgentConfiguration {
 
     private ChatClient buildClient(ChatModel model, AgentProperties.AgentSpec spec) {
         return ChatClient.builder(model)
-                .defaultSystem(spec.systemPrompt())
+                .defaultSystem(spec.systemPromptText())
                 .build();
     }
 }
