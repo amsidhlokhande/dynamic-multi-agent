@@ -339,6 +339,54 @@ class ApiSecurityFilterTest {
     }
 
     @Test
+    void filter_emitsRfc7807ProblemJsonAndSanitizedRequestId() throws Exception {
+        ApiSecurityFilter filter = new ApiSecurityFilter(
+                new ApiSecurityProperties("secret-123", true, 5, 10, 4096L)
+        );
+        FilterChain noop = (req, res) -> ((MockHttpServletResponse) res).setStatus(200);
+
+        // Safe X-Request-Id echoed on 415 problem+json response
+        MockHttpServletRequest badCt = new MockHttpServletRequest("POST", "/trips/plan");
+        badCt.setServletPath("/trips/plan");
+        badCt.addHeader("X-API-Key", "secret-123");
+        badCt.addHeader("X-Request-Id", "req-abc_123.ok");
+        badCt.setContentType(MediaType.TEXT_PLAIN_VALUE);
+        badCt.setContent("{}".getBytes(StandardCharsets.UTF_8));
+        MockHttpServletResponse badCtRes = new MockHttpServletResponse();
+        filter.doFilter(badCt, badCtRes, noop);
+
+        assertThat(badCtRes.getStatus()).isEqualTo(415);
+        assertThat(badCtRes.getContentType()).startsWith(MediaType.APPLICATION_PROBLEM_JSON_VALUE);
+        assertThat(badCtRes.getHeader("X-Request-Id")).isEqualTo("req-abc_123.ok");
+        assertThat(badCtRes.getContentAsString())
+                .contains("\"type\":\"about:blank\"")
+                .contains("\"title\":\"Unsupported Media Type\"")
+                .contains("\"status\":415")
+                .contains("\"detail\":\"Content-Type must be application/json.\"")
+                .contains("\"requestId\":\"req-abc_123.ok\"");
+
+        // Fallback to X-Correlation-Id when X-Request-Id absent
+        MockHttpServletRequest corrReq = jsonPost("/trips/plan");
+        corrReq.addHeader("X-Correlation-Id", "corr-999");
+        MockHttpServletResponse corrRes = new MockHttpServletResponse();
+        filter.doFilter(corrReq, corrRes, noop);
+        assertThat(corrRes.getStatus()).isEqualTo(401);
+        assertThat(corrRes.getHeader("X-Request-Id")).isEqualTo("corr-999");
+        assertThat(corrRes.getContentAsString()).contains("\"requestId\":\"corr-999\"");
+
+        // Unsafe X-Request-Id replaced with a clean UUID
+        MockHttpServletRequest unsafeReq = jsonPost("/trips/plan");
+        unsafeReq.addHeader("X-Request-Id", "bad id\r\ninjected");
+        MockHttpServletResponse unsafeRes = new MockHttpServletResponse();
+        filter.doFilter(unsafeReq, unsafeRes, noop);
+        assertThat(unsafeRes.getStatus()).isEqualTo(401);
+        String generatedId = unsafeRes.getHeader("X-Request-Id");
+        assertThat(generatedId)
+                .matches("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$");
+        assertThat(unsafeRes.getContentAsString()).contains("\"requestId\":\"" + generatedId + "\"");
+    }
+
+    @Test
     void filter_appliesTailoredCspAndHstsAppropriately() throws Exception {
         ApiSecurityFilter hstsFilter = new ApiSecurityFilter(
                 new ApiSecurityProperties("secret-123", true, 5, 10, 4096L, false, Set.of(), true, 100)

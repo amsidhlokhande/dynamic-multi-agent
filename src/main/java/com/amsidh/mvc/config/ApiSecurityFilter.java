@@ -33,6 +33,7 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -56,10 +57,14 @@ public class ApiSecurityFilter extends OncePerRequestFilter {
     private static final Logger log = LoggerFactory.getLogger(ApiSecurityFilter.class);
     private static final long WINDOW_MS = 60_000L;
     private static final long SWEEP_INTERVAL_MS = 5_000L;
+    private static final long FULL_CAPACITY_SWEEP_INTERVAL_MS = 1_000L;
     private static final long CAP_RETRY_AFTER_SECONDS = 5L;
     private static final int RECOMMENDED_MIN_API_KEY_LENGTH = 32;
     private static final int MAX_IP_LENGTH = 45;
     private static final int MAX_XFF_ENTRIES = 16;
+    private static final Pattern SAFE_REQUEST_ID_PATTERN = Pattern.compile("^[A-Za-z0-9._-]{1,64}$");
+    static final String REQUEST_ID_HEADER = "X-Request-Id";
+    static final String CORRELATION_ID_HEADER = "X-Correlation-Id";
 
     private static final Set<String> BODY_METHODS = Set.of("POST", "PUT", "PATCH");
     private static final Set<String> DISALLOWED_METHODS = Set.of("TRACE", "TRACK");
@@ -131,7 +136,9 @@ public class ApiSecurityFilter extends OncePerRequestFilter {
         String rawUri = request.getRequestURI();
         String appPath = resolveAppPath(request);
         String normalizedPath = normalizePath(appPath);
+        String requestId = resolveRequestId(request);
 
+        response.setHeader(REQUEST_ID_HEADER, requestId);
         applySecurityHeaders(request, response, normalizedPath);
 
         String method = request.getMethod() == null ? "" : request.getMethod().toUpperCase(Locale.ROOT);
@@ -141,7 +148,8 @@ public class ApiSecurityFilter extends OncePerRequestFilter {
                     response,
                     HttpServletResponse.SC_METHOD_NOT_ALLOWED,
                     "Method Not Allowed",
-                    "HTTP method is not permitted."
+                    "HTTP method is not permitted.",
+                    requestId
             );
             return;
         }
@@ -151,7 +159,8 @@ public class ApiSecurityFilter extends OncePerRequestFilter {
                     response,
                     HttpServletResponse.SC_BAD_REQUEST,
                     "Bad Request",
-                    "Invalid request path."
+                    "Invalid request path.",
+                    requestId
             );
             return;
         }
@@ -168,17 +177,19 @@ public class ApiSecurityFilter extends OncePerRequestFilter {
         String clientIp = resolveClientIp(request);
 
         if (hasApiKeyInQueryParam(request) || hasApiKeyInCookies(request)) {
-            if (rejectAuthFailure(response, clientIp,
-                    "API keys must be supplied in the " + API_KEY_HEADER + " header, not in query parameters or cookies.")) {
-                return;
-            }
+            rejectAuthFailure(
+                    response,
+                    clientIp,
+                    "API keys must be supplied in the " + API_KEY_HEADER + " header, not in query parameters or cookies.",
+                    requestId
+            );
             return;
         }
 
         String providedKey = extractSingleHeader(request, API_KEY_HEADER);
         if (properties.authEnabled()) {
             if (expectedKeyHash == null || !isValidApiKey(providedKey)) {
-                rejectAuthFailure(response, clientIp, "Missing or invalid " + API_KEY_HEADER + " header.");
+                rejectAuthFailure(response, clientIp, "Missing or invalid " + API_KEY_HEADER + " header.", requestId);
                 return;
             }
         }
@@ -196,7 +207,8 @@ public class ApiSecurityFilter extends OncePerRequestFilter {
                     response,
                     429,
                     "Too Many Requests",
-                    "Rate limit exceeded. Retry later."
+                    "Rate limit exceeded. Retry later.",
+                    requestId
             );
             return;
         }
@@ -207,14 +219,15 @@ public class ApiSecurityFilter extends OncePerRequestFilter {
                     response,
                     HttpServletResponse.SC_BAD_REQUEST,
                     "Bad Request",
-                    "Invalid Content-Length header."
+                    "Invalid Content-Length header.",
+                    requestId
             );
             return;
         }
 
         boolean isBodyMethod = BODY_METHODS.contains(method);
         if (isBodyMethod && contentLength > properties.maxRequestBodyBytes()) {
-            writePayloadTooLarge(response);
+            writePayloadTooLarge(response, requestId);
             return;
         }
 
@@ -223,7 +236,8 @@ public class ApiSecurityFilter extends OncePerRequestFilter {
                     response,
                     HttpServletResponse.SC_UNSUPPORTED_MEDIA_TYPE,
                     "Unsupported Media Type",
-                    "Content-Type must be application/json."
+                    "Content-Type must be application/json.",
+                    requestId
             );
             return;
         }
@@ -234,7 +248,8 @@ public class ApiSecurityFilter extends OncePerRequestFilter {
                     response,
                     429,
                     "Too Many Requests",
-                    "Too many concurrent trip planning requests. Retry shortly."
+                    "Too many concurrent trip planning requests. Retry shortly.",
+                    requestId
             );
             return;
         }
@@ -244,7 +259,7 @@ public class ApiSecurityFilter extends OncePerRequestFilter {
             if (isBodyMethod) {
                 byte[] body = readBoundedBody(request.getInputStream(), properties.maxRequestBodyBytes());
                 if (body == null) {
-                    writePayloadTooLarge(response);
+                    writePayloadTooLarge(response, requestId);
                     return;
                 }
                 requestToUse = new CachedBodyRequestWrapper(request, body);
@@ -255,7 +270,12 @@ public class ApiSecurityFilter extends OncePerRequestFilter {
         }
     }
 
-    private boolean rejectAuthFailure(HttpServletResponse response, String clientIp, String message) throws IOException {
+    private void rejectAuthFailure(
+            HttpServletResponse response,
+            String clientIp,
+            String message,
+            String requestId
+    ) throws IOException {
         RateLimitResult authLimit = authFailureLimiter.check("authfail:" + clientIp, authFailureLimitPerMinute);
         if (authLimit.retryAfterSeconds() > 0) {
             response.setHeader("Retry-After", String.valueOf(authLimit.retryAfterSeconds()));
@@ -263,13 +283,25 @@ public class ApiSecurityFilter extends OncePerRequestFilter {
                     response,
                     429,
                     "Too Many Requests",
-                    "Too many authentication failures. Retry later."
+                    "Too many authentication failures. Retry later.",
+                    requestId
             );
-            return true;
+            return;
         }
         response.setHeader("WWW-Authenticate", WWW_AUTHENTICATE_VALUE);
-        writeJsonError(response, HttpServletResponse.SC_UNAUTHORIZED, "Unauthorized", message);
-        return true;
+        writeJsonError(response, HttpServletResponse.SC_UNAUTHORIZED, "Unauthorized", message, requestId);
+    }
+
+    private static String resolveRequestId(HttpServletRequest request) {
+        String candidate = request.getHeader(REQUEST_ID_HEADER);
+        if (candidate != null && SAFE_REQUEST_ID_PATTERN.matcher(candidate.trim()).matches()) {
+            return candidate.trim();
+        }
+        String fallback = request.getHeader(CORRELATION_ID_HEADER);
+        if (fallback != null && SAFE_REQUEST_ID_PATTERN.matcher(fallback.trim()).matches()) {
+            return fallback.trim();
+        }
+        return UUID.randomUUID().toString();
     }
 
     private static String extractSingleHeader(HttpServletRequest request, String headerName) {
@@ -520,26 +552,32 @@ public class ApiSecurityFilter extends OncePerRequestFilter {
         }
     }
 
-    private void writePayloadTooLarge(HttpServletResponse response) throws IOException {
+    private void writePayloadTooLarge(HttpServletResponse response, String requestId) throws IOException {
         writeJsonError(
                 response,
                 HttpServletResponse.SC_REQUEST_ENTITY_TOO_LARGE,
                 "Payload Too Large",
-                "Request body exceeds maximum allowed size of " + properties.maxRequestBodyBytes() + " bytes."
+                "Request body exceeds maximum allowed size of " + properties.maxRequestBodyBytes() + " bytes.",
+                requestId
         );
     }
 
     private static void writeJsonError(
             HttpServletResponse response,
             int status,
-            String error,
-            String message
+            String title,
+            String detail,
+            String requestId
     ) throws IOException {
         response.setStatus(status);
-        response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+        response.setHeader(REQUEST_ID_HEADER, requestId);
+        response.setContentType(MediaType.APPLICATION_PROBLEM_JSON_VALUE);
         response.setCharacterEncoding(StandardCharsets.UTF_8.name());
         response.getWriter().write(
-                "{\"error\":\"" + escapeJson(error) + "\",\"message\":\"" + escapeJson(message) + "\"}"
+                "{\"type\":\"about:blank\",\"title\":\"" + escapeJson(title)
+                        + "\",\"status\":" + status
+                        + ",\"detail\":\"" + escapeJson(detail)
+                        + "\",\"requestId\":\"" + escapeJson(requestId) + "\"}"
         );
     }
 
@@ -606,11 +644,13 @@ public class ApiSecurityFilter extends OncePerRequestFilter {
         RateLimitResult check(String clientKey, int limitPerMinute) {
             long now = System.currentTimeMillis();
             int size = buckets.size();
-            if (size >= maxBuckets / 2 && (size >= maxBuckets || now - lastSweepMs.get() >= SWEEP_INTERVAL_MS)) {
-                sweepExpired(now);
+            if (size >= maxBuckets) {
+                sweepExpired(now, FULL_CAPACITY_SWEEP_INTERVAL_MS);
+            } else if (size >= maxBuckets / 2) {
+                sweepExpired(now, SWEEP_INTERVAL_MS);
             }
             if (buckets.size() >= maxBuckets && !buckets.containsKey(clientKey)) {
-                sweepExpired(now);
+                sweepExpired(now, FULL_CAPACITY_SWEEP_INTERVAL_MS);
                 if (buckets.size() >= maxBuckets) {
                     return new RateLimitResult(CAP_RETRY_AFTER_SECONDS, 0);
                 }
@@ -637,9 +677,9 @@ public class ApiSecurityFilter extends OncePerRequestFilter {
             return buckets.size();
         }
 
-        private void sweepExpired(long now) {
+        private void sweepExpired(long now, long minIntervalMs) {
             long last = lastSweepMs.get();
-            if (now - last >= SWEEP_INTERVAL_MS && lastSweepMs.compareAndSet(last, now)) {
+            if (now - last >= minIntervalMs && lastSweepMs.compareAndSet(last, now)) {
                 buckets.entrySet().removeIf(entry -> now - entry.getValue().windowStartMs >= WINDOW_MS);
             }
         }
