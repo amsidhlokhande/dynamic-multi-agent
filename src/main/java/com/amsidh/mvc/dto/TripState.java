@@ -1,5 +1,7 @@
 package com.amsidh.mvc.dto;
 
+import java.util.Objects;
+
 public record TripState(
         TripRequest request,
         ResearchResult research,
@@ -10,7 +12,7 @@ public record TripState(
 ) {
     public static TripState start(TripRequest request) {
         return new TripState(
-                request,
+                Objects.requireNonNull(request, "Trip request must not be null."),
                 null,
                 null,
                 null,

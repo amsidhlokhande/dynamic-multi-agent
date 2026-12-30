@@ -9,4 +9,7 @@ public record TripResponse(
         TripState state,
         List<WorkflowStep> executionTrace
 ) {
+    public TripResponse {
+        executionTrace = DtoLists.immutableCopy(executionTrace);
+    }
 }

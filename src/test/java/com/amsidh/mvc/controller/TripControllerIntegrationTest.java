@@ -1,5 +1,6 @@
 package com.amsidh.mvc.controller;
 
+import com.amsidh.mvc.service.DynamicTripOrchestrator;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.model.ChatModel;
@@ -13,13 +14,22 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
+import java.net.SocketTimeoutException;
 import java.util.List;
 
+import static org.hamcrest.Matchers.matchesPattern;
+import static org.hamcrest.Matchers.not;
+import static org.hamcrest.Matchers.containsString;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -204,5 +214,181 @@ class TripControllerIntegrationTest {
                 .andExpect(jsonPath("$.paths['/trips/plan'].post.summary").exists())
                 .andExpect(jsonPath("$.components.schemas.ChildInfo").exists())
                 .andExpect(jsonPath("$.components.securitySchemes.ApiKeyAuth.name").value("X-API-Key"));
+    }
+
+    @Test
+    void plan_returnsRfc7807ProblemDetailsWithMultipleValidationErrorsAndSafeRequestId() throws Exception {
+        String body = """
+                {
+                  "destination": "Goa\\r\\nInjected",
+                  "numberOfDays": 15,
+                  "budget": -100,
+                  "adults": 0
+                }
+                """;
+
+        mockMvc.perform(post("/trips/plan")
+                        .header(API_KEY_HEADER, TEST_API_KEY)
+                        .header("X-Request-Id", "req-abc_123.ok")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(header().string("X-Request-Id", "req-abc_123.ok"))
+                .andExpect(jsonPath("$.title").value("Invalid Trip Request"))
+                .andExpect(jsonPath("$.requestId").value("req-abc_123.ok"))
+                .andExpect(jsonPath("$.errors.length()").value(4));
+    }
+
+    @Test
+    void plan_replacesUnsafeRequestIdAndEchoesCorrelationIdFallback() throws Exception {
+        String invalidBody = """
+                { "destination": "", "numberOfDays": 2, "budget": 10000 }
+                """;
+
+        mockMvc.perform(post("/trips/plan")
+                        .header(API_KEY_HEADER, TEST_API_KEY)
+                        .header("X-Request-Id", "bad id\r\n<script>alert(1)</script>")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(invalidBody))
+                .andExpect(status().isBadRequest())
+                .andExpect(header().string("X-Request-Id", matchesPattern("^[0-9a-fA-F-]{36}$")))
+                .andExpect(jsonPath("$.requestId").value(matchesPattern("^[0-9a-fA-F-]{36}$")));
+
+        mockMvc.perform(post("/trips/plan")
+                        .header(API_KEY_HEADER, TEST_API_KEY)
+                        .header("X-Correlation-Id", "corr-42")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(invalidBody))
+                .andExpect(status().isBadRequest())
+                .andExpect(header().string("X-Request-Id", "corr-42"))
+                .andExpect(jsonPath("$.requestId").value("corr-42"));
+    }
+
+    @Test
+    void plan_rejectsMalformedJsonWithoutLeakingParserDetails() throws Exception {
+        mockMvc.perform(post("/trips/plan")
+                        .header(API_KEY_HEADER, TEST_API_KEY)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"destination\": \"Goa\", \"numberOfDays\": \"not-a-number\""))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(header().exists("X-Request-Id"))
+                .andExpect(jsonPath("$.title").value("Malformed JSON Request"))
+                .andExpect(content().string(not(containsString("Jackson"))))
+                .andExpect(content().string(not(containsString("Exception"))));
+    }
+
+    @Test
+    void plan_rejectsControlCharsAndOversizedFields() throws Exception {
+        String controlCharsInPrefs = """
+                {
+                  "destination": "Goa",
+                  "numberOfDays": 2,
+                  "budget": 10000,
+                  "preferences": "veg\\u0000food"
+                }
+                """;
+        mockMvc.perform(post("/trips/plan")
+                        .header(API_KEY_HEADER, TEST_API_KEY)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(controlCharsInPrefs))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors[0]").value(containsString("preferences")));
+
+        String oversizedDest = "{\"destination\":\"" + "G".repeat(201) + "\",\"numberOfDays\":2,\"budget\":10000}";
+        mockMvc.perform(post("/trips/plan")
+                        .header(API_KEY_HEADER, TEST_API_KEY)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(oversizedDest))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors[0]").value(containsString("200")));
+    }
+
+    @Test
+    void plan_rejectsUnsupportedMediaTypeAndWrongMethodWithProblemDetails() throws Exception {
+        mockMvc.perform(post("/trips/plan")
+                        .header(API_KEY_HEADER, TEST_API_KEY)
+                        .contentType(MediaType.TEXT_PLAIN)
+                        .content("hello"))
+                .andExpect(status().isUnsupportedMediaType())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(header().exists("X-Request-Id"));
+
+        mockMvc.perform(get("/trips/plan")
+                        .header(API_KEY_HEADER, TEST_API_KEY))
+                .andExpect(status().isMethodNotAllowed())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(header().exists("Allow"))
+                .andExpect(header().exists("X-Request-Id"));
+    }
+
+    @Test
+    void plan_trimsWhitespaceOnValidRequest() throws Exception {
+        when(chatModel.getOptions()).thenReturn(ChatOptions.builder().build());
+        when(chatModel.call(any(Prompt.class))).thenReturn(
+                json("""
+                        {"action":"STOP","reason":"Quick stop","instructions":""}
+                        """)
+        );
+
+        String body = """
+                {
+                  "destination": "  Jaipur  ",
+                  "numberOfDays": 2,
+                  "budget": 15000,
+                  "preferences": "  Heritage sites  "
+                }
+                """;
+
+        mockMvc.perform(post("/trips/plan")
+                        .header(API_KEY_HEADER, TEST_API_KEY)
+                        .header("X-Request-Id", "trim-check-1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isOk())
+                .andExpect(header().string("X-Request-Id", "trim-check-1"))
+                .andExpect(jsonPath("$.status").value("STOPPED"))
+                .andExpect(jsonPath("$.state.request.destination").value("Jaipur"))
+                .andExpect(jsonPath("$.state.request.preferences").value("Heritage sites"));
+    }
+
+    @Test
+    void globalExceptionHandler_mapsTimeoutTo504AndUnexpectedErrorTo500WithoutLeaks() throws Exception {
+        DynamicTripOrchestrator mockOrchestrator = mock(DynamicTripOrchestrator.class);
+        MockMvc standalone = MockMvcBuilders.standaloneSetup(new TripController(mockOrchestrator))
+                .setControllerAdvice(new GlobalExceptionHandler())
+                .build();
+
+        String validBody = """
+                { "destination": "Goa", "numberOfDays": 2, "budget": 10000 }
+                """;
+
+        when(mockOrchestrator.plan(any()))
+                .thenThrow(new RuntimeException("upstream failed", new SocketTimeoutException("read timed out")));
+
+        standalone.perform(post("/trips/plan")
+                        .header("X-Request-Id", "timeout-1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(validBody))
+                .andExpect(status().isGatewayTimeout())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(header().string("X-Request-Id", "timeout-1"))
+                .andExpect(jsonPath("$.title").value("Gateway Timeout"))
+                .andExpect(content().string(not(containsString("SocketTimeoutException"))));
+
+        doThrow(new RuntimeException("JDBC password=supersecret stacktrace leak"))
+                .when(mockOrchestrator).plan(any());
+
+        standalone.perform(post("/trips/plan")
+                        .header("X-Request-Id", "boom-1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(validBody))
+                .andExpect(status().isInternalServerError())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(header().string("X-Request-Id", "boom-1"))
+                .andExpect(jsonPath("$.title").value("Internal Server Error"))
+                .andExpect(content().string(not(containsString("supersecret"))))
+                .andExpect(content().string(not(containsString("JDBC"))));
     }
 }

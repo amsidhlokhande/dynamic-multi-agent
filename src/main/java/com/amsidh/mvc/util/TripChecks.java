@@ -14,9 +14,21 @@ public final class TripChecks {
 
     public static final BigDecimal MAX_MONETARY_AMOUNT = new BigDecimal("100000000");
     public static final int MAX_MONETARY_SCALE = 2;
+    public static final int MAX_DESTINATION_LENGTH = 200;
+    public static final int MAX_PREFERENCES_LENGTH = 4000;
+    public static final int MIN_DAYS = 1;
+    public static final int MAX_DAYS = 14;
+    public static final int MIN_ADULTS = 1;
+    public static final int MAX_ADULTS = 50;
+    public static final int MAX_CHILDREN = 50;
+    public static final int MIN_CHILD_AGE = 0;
+    public static final int MAX_CHILD_AGE = 17;
+    public static final int MAX_ROOMS = 50;
+    private static final int MAX_RAW_MONETARY_SCALE = 100;
     private static final int MAX_PROMPT_FIELD_LENGTH = 500;
     private static final int MAX_LOG_LENGTH = 500;
     private static final Pattern CONTROL_AND_BIDI_CHARS = Pattern.compile("[\\u0000-\\u001F\\u007F-\\u009F\\u2028\\u2029\\u202A-\\u202E\\u2066-\\u2069]");
+    private static final Pattern PREFERENCES_FORBIDDEN_CHARS = Pattern.compile("[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F-\\u009F\\u2028\\u2029\\u202A-\\u202E\\u2066-\\u2069]");
     private static final Pattern WHITESPACE_RUN = Pattern.compile("\\s+");
 
     private TripChecks() {
@@ -48,6 +60,7 @@ public final class TripChecks {
         for (AccommodationOption option : result.accommodationOptions()) {
             require(option != null, "Null accommodation option.");
             uniqueId(option.id(), accommodationIds);
+            require(!blank(option.description()), "Accommodation description must not be blank.");
             nonnegative(option.estimatedCostPerNight());
         }
 
@@ -56,6 +69,7 @@ public final class TripChecks {
         for (TransportOption option : result.transportOptions()) {
             require(option != null, "Null transport option.");
             uniqueId(option.id(), transportIds);
+            require(!blank(option.description()), "Transport description must not be blank.");
             nonnegative(option.estimatedCostPerDay());
             require(
                     option.maxPassengers() >= 1,
@@ -68,6 +82,7 @@ public final class TripChecks {
         for (AttractionOption option : result.attractions()) {
             require(option != null, "Null attraction option.");
             uniqueId(option.id(), attractionIds);
+            require(!blank(option.name()), "Attraction name must not be blank.");
             nonnegative(option.estimatedEntryCost());
             nonnegative(option.estimatedChildEntryCost());
         }
@@ -79,27 +94,121 @@ public final class TripChecks {
                 result.assumptions() != null,
                 "Research assumptions are missing."
         );
+        for (String assumption : result.assumptions()) {
+            require(assumption != null, "Research assumptions must not contain null entries.");
+        }
+    }
+
+    public static List<String> validateRequest(TripRequest request) {
+        if (request == null) {
+            return List.of("Request body is required.");
+        }
+
+        List<String> errors = new ArrayList<>();
+
+        if (blank(request.destination())) {
+            errors.add("Destination is required and must not be blank.");
+        } else {
+            if (request.destination().length() > MAX_DESTINATION_LENGTH) {
+                errors.add("Destination must be at most " + MAX_DESTINATION_LENGTH + " characters.");
+            }
+            if (containsControlChars(request.destination())) {
+                errors.add("Destination must not contain control or bidirectional characters.");
+            }
+        }
+
+        if (request.numberOfDays() < MIN_DAYS || request.numberOfDays() > MAX_DAYS) {
+            errors.add("numberOfDays must be between " + MIN_DAYS + " and " + MAX_DAYS + ".");
+        }
+
+        if (!isWithinMonetaryBounds(request.budget(), false)) {
+            errors.add("budget must be a positive INR amount up to "
+                    + MAX_MONETARY_AMOUNT + " with at most " + MAX_MONETARY_SCALE + " decimal places.");
+        }
+
+        if (request.preferences() != null) {
+            if (request.preferences().length() > MAX_PREFERENCES_LENGTH) {
+                errors.add("preferences must be at most " + MAX_PREFERENCES_LENGTH + " characters.");
+            }
+            if (hasControlCharsInPreferences(request.preferences())) {
+                errors.add("preferences must not contain control or bidirectional characters.");
+            }
+        }
+
+        int adults = request.effectiveAdults();
+        boolean adultsValid = adults >= MIN_ADULTS && adults <= MAX_ADULTS;
+        if (!adultsValid) {
+            errors.add("adults must be between " + MIN_ADULTS + " and " + MAX_ADULTS + ".");
+        }
+
+        List<ChildInfo> children = request.effectiveChildren();
+        boolean childrenValid = children.size() <= MAX_CHILDREN;
+        if (!childrenValid) {
+            errors.add("children must contain at most " + MAX_CHILDREN + " entries.");
+        }
+        for (int i = 0; i < children.size(); i++) {
+            ChildInfo child = children.get(i);
+            if (child == null || child.age() == null
+                    || child.age() < MIN_CHILD_AGE || child.age() > MAX_CHILD_AGE) {
+                childrenValid = false;
+                errors.add("children[" + i + "].age must be between "
+                        + MIN_CHILD_AGE + " and " + MAX_CHILD_AGE + ".");
+            }
+        }
+
+        if (request.requestedRooms() != null) {
+            if (request.requestedRooms() > MAX_ROOMS) {
+                errors.add("requestedRooms must be at most " + MAX_ROOMS + ".");
+            }
+            if (adultsValid && childrenValid) {
+                int minRooms = calculateMinimumRooms(request);
+                if (request.requestedRooms() < minRooms) {
+                    errors.add("requestedRooms must be between " + minRooms
+                            + " (minimum required for this party) and " + MAX_ROOMS + ".");
+                }
+            } else if (request.requestedRooms() < 1) {
+                errors.add("requestedRooms must be at least 1.");
+            }
+        }
+
+        return List.copyOf(errors);
     }
 
     public static List<String> itineraryIssues(TripState state) {
+        if (state == null) {
+            return List.of("Trip state is missing.");
+        }
+        if (state.request() == null) {
+            return List.of("Trip request is missing.");
+        }
+
         List<String> issues = new ArrayList<>();
 
         if (state.budget() == null) {
             issues.add("Budget is missing.");
-            return issues;
+            return List.copyOf(issues);
         }
 
-        if (!state.budget().withinBudget()) {
+        boolean overBudget = !state.budget().withinBudget()
+                || (state.budget().totalCost() != null
+                && state.request().budget() != null
+                && state.budget().totalCost().compareTo(state.request().budget()) > 0);
+        if (overBudget) {
             issues.add("Calculated cost exceeds the user's budget.");
         }
 
         if (state.itinerary() == null
                 || state.itinerary().days() == null) {
             issues.add("Itinerary is missing.");
-            return issues;
+            return List.copyOf(issues);
         }
 
         int expectedDays = state.request().numberOfDays();
+        if (expectedDays < 1) {
+            issues.add("Trip duration must be at least 1 day.");
+            return List.copyOf(issues);
+        }
+
         List<DayPlan> days = state.itinerary().days();
 
         if (days.size() != expectedDays) {
@@ -109,6 +218,8 @@ public final class TripChecks {
 
         Set<Integer> dayNumbers = new HashSet<>();
         Set<String> scheduledAttractions = new HashSet<>();
+        boolean reportedInvalidDay = false;
+        boolean reportedInvalidAttraction = false;
 
         for (DayPlan day : days) {
             if (day == null) {
@@ -119,8 +230,11 @@ public final class TripChecks {
             if (day.day() < 1
                     || day.day() > expectedDays
                     || !dayNumbers.add(day.day())) {
-                issues.add("Day numbers must be unique and within 1.."
-                        + expectedDays + ".");
+                if (!reportedInvalidDay) {
+                    issues.add("Day numbers must be unique and within 1.."
+                            + expectedDays + ".");
+                    reportedInvalidDay = true;
+                }
             }
 
             if (blank(day.morning())
@@ -138,10 +252,13 @@ public final class TripChecks {
 
             for (String id : day.attractionIds()) {
                 if (blank(id) || !scheduledAttractions.add(id)) {
-                    issues.add(
-                            "Attraction IDs must be nonblank "
-                                    + "and scheduled only once."
-                    );
+                    if (!reportedInvalidAttraction) {
+                        issues.add(
+                                "Attraction IDs must be nonblank "
+                                        + "and scheduled only once."
+                        );
+                        reportedInvalidAttraction = true;
+                    }
                 }
             }
         }
@@ -152,9 +269,18 @@ public final class TripChecks {
             return List.copyOf(issues);
         }
 
-        Set<String> selectedAttractions = new HashSet<>(
-                state.budget().proposal().attractionIds()
-        );
+        Set<String> selectedAttractions = new HashSet<>();
+        boolean proposalHasBlank = false;
+        for (String id : state.budget().proposal().attractionIds()) {
+            if (blank(id)) {
+                proposalHasBlank = true;
+            } else {
+                selectedAttractions.add(id);
+            }
+        }
+        if (proposalHasBlank) {
+            issues.add("Budget proposal attraction IDs must be nonblank.");
+        }
 
         if (!scheduledAttractions.equals(selectedAttractions)) {
             issues.add(
@@ -163,7 +289,45 @@ public final class TripChecks {
             );
         }
 
+        if (state.research() != null && state.research().attractions() != null) {
+            Set<String> knownAttractions = new HashSet<>();
+            for (AttractionOption option : state.research().attractions()) {
+                if (option != null && !blank(option.id())) {
+                    knownAttractions.add(option.id());
+                }
+            }
+            if (!knownAttractions.containsAll(scheduledAttractions)) {
+                issues.add("Scheduled attractions contain unknown IDs not found in research.");
+            }
+        }
+
         return List.copyOf(issues);
+    }
+
+    public static boolean isBudgetConsistent(BudgetResult budget, BigDecimal maxBudget) {
+        if (budget == null || maxBudget == null || budget.proposal() == null) {
+            return false;
+        }
+        if (budget.rooms() < 1 || budget.vehicles() < 1) {
+            return false;
+        }
+        BigDecimal acc = budget.accommodationCost();
+        BigDecimal trn = budget.transportCost();
+        BigDecimal food = budget.foodCost();
+        BigDecimal act = budget.activityCost();
+        BigDecimal total = budget.totalCost();
+        if (acc == null || trn == null || food == null || act == null || total == null) {
+            return false;
+        }
+        if (acc.signum() < 0 || trn.signum() < 0 || food.signum() < 0
+                || act.signum() < 0 || total.signum() < 0) {
+            return false;
+        }
+        BigDecimal expectedTotal = acc.add(trn).add(food).add(act);
+        if (expectedTotal.compareTo(total) != 0) {
+            return false;
+        }
+        return budget.withinBudget() == (total.compareTo(maxBudget) <= 0);
     }
 
     /**
@@ -176,8 +340,10 @@ public final class TripChecks {
      * </ul>
      */
     public static int calculateMinimumRooms(TripRequest request) {
+        require(request != null, "Trip request is required.");
         int adults = request.effectiveAdults();
-        int adultRooms = (adults + 1) / 2;
+        require(adults >= MIN_ADULTS, "Number of adults must be at least 1.");
+        int adultRooms = adults / 2 + (adults & 1);
 
         int sharingUnder5 = 0;
         int separateChildren = 0;
@@ -185,6 +351,10 @@ public final class TripChecks {
             int age = Objects.requireNonNull(
                     Objects.requireNonNull(child, "Child entry must not be null.").age(),
                     "Child age is required."
+            );
+            require(
+                    age >= MIN_CHILD_AGE && age <= MAX_CHILD_AGE,
+                    "Child age must be between " + MIN_CHILD_AGE + " and " + MAX_CHILD_AGE + "."
             );
             if (age < 5 && !child.separateAccommodation()) {
                 sharingUnder5++;
@@ -194,8 +364,8 @@ public final class TripChecks {
         }
 
         int overflowUnder5 = Math.max(0, sharingUnder5 - adultRooms);
-        int extraRooms = (separateChildren + overflowUnder5 + 1) / 2;
-        return adultRooms + extraRooms;
+        long extraRooms = ((long) separateChildren + overflowUnder5 + 1L) / 2L;
+        return Math.toIntExact(adultRooms + extraRooms);
     }
 
     public static int calculateRooms(TripRequest request) {
@@ -207,10 +377,13 @@ public final class TripChecks {
     }
 
     public static int calculateVehicles(TripRequest request, TransportOption transport) {
+        require(request != null, "Trip request is required.");
+        require(transport != null, "Transport option is required.");
         int totalTravelers = request.totalTravelers();
+        require(totalTravelers >= 1, "Total travelers must be at least 1.");
         int capacity = transport.maxPassengers();
         require(capacity >= 1, "Transport maxPassengers must be at least 1.");
-        return (totalTravelers + capacity - 1) / capacity;
+        return Math.toIntExact(((long) totalTravelers + capacity - 1L) / capacity);
     }
 
     public static String partySummary(TripRequest request) {
@@ -236,7 +409,7 @@ public final class TripChecks {
     }
 
     public static String sanitizeForPrompt(String value, int maxLength) {
-        if (value == null || value.isEmpty()) {
+        if (value == null || value.isEmpty() || maxLength <= 0) {
             return "";
         }
         String cleaned = CONTROL_AND_BIDI_CHARS.matcher(value).replaceAll(" ");
@@ -263,34 +436,69 @@ public final class TripChecks {
         return value != null && CONTROL_AND_BIDI_CHARS.matcher(value).find();
     }
 
+    public static boolean hasControlCharsInPreferences(String value) {
+        return value != null && PREFERENCES_FORBIDDEN_CHARS.matcher(value).find();
+    }
+
     /**
      * Compact, token-efficient representation of {@link TripState} for LLM prompts.
      */
     public static String compactState(TripState state) {
+        if (state == null) {
+            return "state: null\n";
+        }
         StringBuilder sb = new StringBuilder();
         TripRequest req = state.request();
-        sb.append("request: dest=").append(sanitizeForPrompt(req.destination(), 200))
-                .append(", days=").append(req.numberOfDays())
-                .append(", budgetINR=").append(req.budget())
-                .append(", prefs=").append(sanitizeForPrompt(req.preferences(), 4000))
-                .append('\n');
+        if (req == null) {
+            sb.append("request: null\n");
+        } else {
+            sb.append("request: dest=").append(sanitizeForPrompt(req.destination(), MAX_DESTINATION_LENGTH))
+                    .append(", days=").append(req.numberOfDays())
+                    .append(", budgetINR=").append(req.budget())
+                    .append(", prefs=").append(sanitizeForPrompt(req.preferences(), MAX_PREFERENCES_LENGTH))
+                    .append('\n');
+        }
 
         ResearchResult research = state.research();
         if (research != null) {
             sb.append("research:\n");
             sb.append("  accommodations: ");
-            research.accommodationOptions().forEach(a -> sb.append('[')
-                    .append(sanitizeForPrompt(a.id(), 100)).append(": ").append(sanitizeForPrompt(a.description(), MAX_PROMPT_FIELD_LENGTH))
-                    .append(" @").append(a.estimatedCostPerNight()).append("/room/night] "));
+            if (research.accommodationOptions() != null) {
+                research.accommodationOptions().forEach(a -> {
+                    if (a == null) {
+                        sb.append("[null] ");
+                        return;
+                    }
+                    sb.append('[')
+                            .append(sanitizeForPrompt(a.id(), 100)).append(": ").append(sanitizeForPrompt(a.description(), MAX_PROMPT_FIELD_LENGTH))
+                            .append(" @").append(a.estimatedCostPerNight()).append("/room/night] ");
+                });
+            }
             sb.append("\n  transports: ");
-            research.transportOptions().forEach(t -> sb.append('[')
-                    .append(sanitizeForPrompt(t.id(), 100)).append(": ").append(sanitizeForPrompt(t.description(), MAX_PROMPT_FIELD_LENGTH))
-                    .append(" @").append(t.estimatedCostPerDay()).append("/veh/day, maxPax=").append(t.maxPassengers()).append("] "));
+            if (research.transportOptions() != null) {
+                research.transportOptions().forEach(t -> {
+                    if (t == null) {
+                        sb.append("[null] ");
+                        return;
+                    }
+                    sb.append('[')
+                            .append(sanitizeForPrompt(t.id(), 100)).append(": ").append(sanitizeForPrompt(t.description(), MAX_PROMPT_FIELD_LENGTH))
+                            .append(" @").append(t.estimatedCostPerDay()).append("/veh/day, maxPax=").append(t.maxPassengers()).append("] ");
+                });
+            }
             sb.append("\n  attractions: ");
-            research.attractions().forEach(at -> sb.append('[')
-                    .append(sanitizeForPrompt(at.id(), 100)).append(": ").append(sanitizeForPrompt(at.name(), 200))
-                    .append(" (").append(sanitizeForPrompt(at.area(), 150)).append(") adult=")
-                    .append(at.estimatedEntryCost()).append(", child=").append(at.estimatedChildEntryCost()).append("] "));
+            if (research.attractions() != null) {
+                research.attractions().forEach(at -> {
+                    if (at == null) {
+                        sb.append("[null] ");
+                        return;
+                    }
+                    sb.append('[')
+                            .append(sanitizeForPrompt(at.id(), 100)).append(": ").append(sanitizeForPrompt(at.name(), 200))
+                            .append(" (").append(sanitizeForPrompt(at.area(), 150)).append(") adult=")
+                            .append(at.estimatedEntryCost()).append(", child=").append(at.estimatedChildEntryCost()).append("] ");
+                });
+            }
             sb.append("\n  foodPerDay: adult=").append(research.estimatedFoodCostPerDay())
                     .append(", child(5+)=").append(research.estimatedChildFoodCostPerDay());
             sb.append("\n  assumptions: ").append(sanitizeForPrompt(String.valueOf(research.assumptions()), 1000)).append('\n');
@@ -301,10 +509,14 @@ public final class TripChecks {
         BudgetResult budget = state.budget();
         if (budget != null) {
             BudgetProposal p = budget.proposal();
-            sb.append("budget: acc=").append(sanitizeForPrompt(p.accommodationId(), 100))
-                    .append(", trn=").append(sanitizeForPrompt(p.transportId(), 100))
-                    .append(", attr=").append(sanitizeForPrompt(String.valueOf(p.attractionIds()), MAX_PROMPT_FIELD_LENGTH))
-                    .append(", rooms=").append(budget.rooms())
+            if (p == null) {
+                sb.append("budget: proposal=null");
+            } else {
+                sb.append("budget: acc=").append(sanitizeForPrompt(p.accommodationId(), 100))
+                        .append(", trn=").append(sanitizeForPrompt(p.transportId(), 100))
+                        .append(", attr=").append(sanitizeForPrompt(String.valueOf(p.attractionIds()), MAX_PROMPT_FIELD_LENGTH));
+            }
+            sb.append(", rooms=").append(budget.rooms())
                     .append(", vehicles=").append(budget.vehicles())
                     .append(", accCost=").append(budget.accommodationCost())
                     .append(", trnCost=").append(budget.transportCost())
@@ -312,7 +524,7 @@ public final class TripChecks {
                     .append(", actCost=").append(budget.activityCost())
                     .append(", total=").append(budget.totalCost())
                     .append(", withinBudget=").append(budget.withinBudget())
-                    .append(", explanation=").append(sanitizeForPrompt(p.explanation(), MAX_PROMPT_FIELD_LENGTH)).append('\n');
+                    .append(", explanation=").append(p == null ? "" : sanitizeForPrompt(p.explanation(), MAX_PROMPT_FIELD_LENGTH)).append('\n');
         } else {
             sb.append("budget: null\n");
         }
@@ -361,17 +573,26 @@ public final class TripChecks {
         }
         StringBuilder sb = new StringBuilder();
         for (WorkflowStep step : history) {
+            if (step == null) {
+                continue;
+            }
             sb.append('#').append(step.step()).append(' ')
                     .append(step.action()).append(": ")
                     .append(sanitizeForPrompt(step.reason(), 300)).append('\n');
         }
-        return sb.toString().trim();
+        String result = sb.toString().trim();
+        return result.isEmpty() ? "none" : result;
     }
 
     public static boolean complete(TripState state) {
-        return state.research() != null
+        return state != null
+                && state.request() != null
+                && state.research() != null
                 && state.budget() != null
                 && state.budget().withinBudget()
+                && state.budget().totalCost() != null
+                && state.request().budget() != null
+                && state.budget().totalCost().compareTo(state.request().budget()) <= 0
                 && itineraryIssues(state).isEmpty()
                 && state.review() != null
                 && state.review().valid()
@@ -381,7 +602,7 @@ public final class TripChecks {
 
     private static void uniqueId(String id, Set<String> seen) {
         require(
-                !blank(id) && seen.add(id),
+                !blank(id) && seen.add(id.trim()),
                 "Option IDs must be nonblank and unique within their category."
         );
     }
@@ -390,10 +611,18 @@ public final class TripChecks {
         if (value == null) {
             return false;
         }
-        if (allowZero ? value.signum() < 0 : value.signum() <= 0) {
+        int signum = value.signum();
+        if (signum < 0) {
             return false;
         }
-        long integerDigits = (long) value.precision() - value.scale();
+        if (signum == 0) {
+            return allowZero;
+        }
+        long rawScale = value.scale();
+        if (rawScale > MAX_RAW_MONETARY_SCALE || rawScale < -MAX_RAW_MONETARY_SCALE) {
+            return false;
+        }
+        long integerDigits = (long) value.precision() - rawScale;
         if (integerDigits > 9) {
             return false;
         }

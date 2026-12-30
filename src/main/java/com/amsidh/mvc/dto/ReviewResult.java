@@ -8,4 +8,8 @@ public record ReviewResult(
         List<String> recommendations,
         String summary
 ) {
+    public ReviewResult {
+        issues = DtoLists.immutableCopy(issues);
+        recommendations = DtoLists.immutableCopy(recommendations);
+    }
 }

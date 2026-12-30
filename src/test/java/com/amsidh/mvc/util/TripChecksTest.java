@@ -334,4 +334,212 @@ class TripChecksTest {
         assertThat(TripChecks.isWithinMonetaryBounds(new BigDecimal("0.001"), true)).isFalse();
         assertThat(TripChecks.isWithinMonetaryBounds(new BigDecimal("100000000.01"), false)).isFalse();
     }
+
+    @Test
+    void isWithinMonetaryBounds_handlesScientificZeroAndPathologicalScales() {
+        assertThat(TripChecks.isWithinMonetaryBounds(new BigDecimal("0E+999999"), true)).isTrue();
+        assertThat(TripChecks.isWithinMonetaryBounds(new BigDecimal("0E+999999"), false)).isFalse();
+        assertThat(TripChecks.isWithinMonetaryBounds(new BigDecimal("1E-999999"), true)).isFalse();
+        assertThat(TripChecks.isWithinMonetaryBounds(new BigDecimal("1E+999999"), false)).isFalse();
+    }
+
+    @Test
+    void validateRequest_collectsMultipleErrorsAndAcceptsValidBoundaries() {
+        assertThat(TripChecks.validateRequest(null)).containsExactly("Request body is required.");
+
+        TripRequest multiInvalid = new TripRequest(
+                "Goa\r\n" + "x".repeat(201),
+                15,
+                new BigDecimal("-5"),
+                "veg\0food\u202E" + "y".repeat(4001),
+                51,
+                java.util.Arrays.asList(new ChildInfo(18, false), null),
+                1
+        );
+        List<String> errors = TripChecks.validateRequest(multiInvalid);
+        assertThat(errors)
+                .anyMatch(e -> e.contains("Destination must be at most 200"))
+                .anyMatch(e -> e.contains("control or bidirectional"))
+                .anyMatch(e -> e.contains("numberOfDays"))
+                .anyMatch(e -> e.contains("budget must be a positive INR"))
+                .anyMatch(e -> e.contains("preferences must be at most 4000"))
+                .anyMatch(e -> e.contains("preferences must not contain control"))
+                .anyMatch(e -> e.contains("adults must be between 1 and 50"))
+                .anyMatch(e -> e.contains("children[0].age"))
+                .anyMatch(e -> e.contains("children[1].age"));
+
+        TripRequest roomTooLow = new TripRequest(
+                "Jaipur", 1, new BigDecimal("100000000"),
+                "Line 1\r\nLine 2\tVegetarian", 2,
+                List.of(new ChildInfo(0, false), new ChildInfo(17, false)), 1
+        );
+        assertThat(TripChecks.validateRequest(roomTooLow))
+                .singleElement()
+                .asString()
+                .contains("minimum required for this party");
+
+        TripRequest validBoundary = new TripRequest(
+                "K".repeat(200), 14, new BigDecimal("100000000.00"),
+                "Line 1\r\nLine 2\t" + "p".repeat(3985), 2,
+                List.of(new ChildInfo(0, false), new ChildInfo(17, true)), 2
+        );
+        assertThat(TripChecks.validateRequest(validBoundary)).isEmpty();
+    }
+
+    @Test
+    void validateResearch_rejectsWhitespaceDuplicateBlankNamesAndNullAssumptions() {
+        ResearchResult wsDup = new ResearchResult(
+                List.of(
+                        new AccommodationOption("A1", "Hotel 1", new BigDecimal("1000")),
+                        new AccommodationOption(" A1 ", "Hotel 2", new BigDecimal("2000"))
+                ),
+                List.of(new TransportOption("T1", "Cab", new BigDecimal("500"), 4)),
+                List.of(new AttractionOption("AT1", "Fort", "North", BigDecimal.ZERO, BigDecimal.ZERO)),
+                new BigDecimal("500"),
+                new BigDecimal("300"),
+                List.of()
+        );
+        assertThatThrownBy(() -> TripChecks.validateResearch(wsDup))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("unique");
+
+        ResearchResult blankName = new ResearchResult(
+                List.of(new AccommodationOption("A1", "Hotel", new BigDecimal("1000"))),
+                List.of(new TransportOption("T1", "Cab", new BigDecimal("500"), 4)),
+                List.of(new AttractionOption("AT1", "   ", "North", BigDecimal.ZERO, BigDecimal.ZERO)),
+                new BigDecimal("500"),
+                new BigDecimal("300"),
+                List.of()
+        );
+        assertThatThrownBy(() -> TripChecks.validateResearch(blankName))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Attraction name");
+
+        ResearchResult nullAssumption = new ResearchResult(
+                List.of(new AccommodationOption("A1", "Hotel", new BigDecimal("1000"))),
+                List.of(new TransportOption("T1", "Cab", new BigDecimal("500"), 4)),
+                List.of(new AttractionOption("AT1", "Fort", "North", BigDecimal.ZERO, BigDecimal.ZERO)),
+                new BigDecimal("500"),
+                new BigDecimal("300"),
+                java.util.Arrays.asList("INR", null)
+        );
+        assertThatThrownBy(() -> TripChecks.validateResearch(nullAssumption))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("null entries");
+    }
+
+    @Test
+    void itineraryIssues_isImmutableAndCatchesNullStateStaleBudgetAndUnknownAttractions() {
+        assertThat(TripChecks.itineraryIssues(null)).containsExactly("Trip state is missing.");
+        assertThat(TripChecks.itineraryIssues(TripState.start(JAIPUR_SOLO)))
+                .isUnmodifiable()
+                .containsExactly("Budget is missing.");
+
+        // Stale withinBudget=true even though totalCost (25000) > request budget (18000)
+        BudgetResult staleBudget = new BudgetResult(
+                new BudgetProposal("A1", "T1", List.of("AT1", "AT_UNKNOWN"), "Stale"),
+                1, 1,
+                new BigDecimal("7000"), new BigDecimal("4500"),
+                new BigDecimal("1800"), new BigDecimal("11700"),
+                new BigDecimal("25000"),
+                true
+        );
+        ItineraryResult itineraryWithUnknown = new ItineraryResult(
+                List.of(
+                        new DayPlan(1, List.of("AT1"), "M", "A", "E"),
+                        new DayPlan(2, List.of("AT_UNKNOWN"), "M", "A", "E"),
+                        new DayPlan(4, List.of(), "M", "A", "E")
+                ),
+                "Bad"
+        );
+        TripState state = TripState.start(JAIPUR_SOLO)
+                .withResearch(validResearch())
+                .withBudget(staleBudget)
+                .withItinerary(itineraryWithUnknown);
+
+        List<String> issues = TripChecks.itineraryIssues(state);
+        assertThat(issues).isUnmodifiable();
+        assertThat(issues)
+                .contains("Calculated cost exceeds the user's budget.")
+                .contains("Day numbers must be unique and within 1..3.")
+                .contains("Scheduled attractions contain unknown IDs not found in research.");
+        assertThat(TripChecks.complete(state.withReview(new ReviewResult(true, List.of(), List.of(), "OK")))).isFalse();
+    }
+
+    @Test
+    void isBudgetConsistent_verifiesExactBigDecimalArithmeticAndFlag() {
+        BudgetResult good = validBudget(true);
+        assertThat(TripChecks.isBudgetConsistent(good, new BigDecimal("18000"))).isTrue();
+        assertThat(TripChecks.isBudgetConsistent(good, new BigDecimal("14000.00"))).isTrue();
+        assertThat(TripChecks.isBudgetConsistent(good, new BigDecimal("13999.99"))).isFalse();
+
+        BudgetResult decimalExact = new BudgetResult(
+                new BudgetProposal("A1", "T1", List.of("AT1"), "Exact"),
+                1, 1,
+                new BigDecimal("0.10"), new BigDecimal("0.20"),
+                BigDecimal.ZERO, BigDecimal.ZERO,
+                new BigDecimal("0.30"),
+                true
+        );
+        assertThat(TripChecks.isBudgetConsistent(decimalExact, new BigDecimal("0.30"))).isTrue();
+
+        BudgetResult mismatchSum = new BudgetResult(
+                new BudgetProposal("A1", "T1", List.of("AT1"), "Bad sum"),
+                1, 1,
+                new BigDecimal("7000"), new BigDecimal("4500"),
+                new BigDecimal("1800"), new BigDecimal("700"),
+                new BigDecimal("14000.01"),
+                true
+        );
+        assertThat(TripChecks.isBudgetConsistent(mismatchSum, new BigDecimal("18000"))).isFalse();
+        assertThat(TripChecks.isBudgetConsistent(null, new BigDecimal("18000"))).isFalse();
+    }
+
+    @Test
+    void calculateRoomsAndVehicles_guardNullsInvalidAgesAndOverflow() {
+        assertThatThrownBy(() -> TripChecks.calculateMinimumRooms(null))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> TripChecks.calculateVehicles(JAIPUR_SOLO, null))
+                .isInstanceOf(IllegalArgumentException.class);
+
+        TripRequest zeroAdults = new TripRequest("Goa", 2, new BigDecimal("5000"), "", 0, List.of(), null);
+        assertThatThrownBy(() -> TripChecks.calculateMinimumRooms(zeroAdults))
+                .isInstanceOf(IllegalArgumentException.class);
+
+        TripRequest oldChild = new TripRequest("Goa", 2, new BigDecimal("5000"), "", 2, List.of(new ChildInfo(18, false)), null);
+        assertThatThrownBy(() -> TripChecks.calculateMinimumRooms(oldChild))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("0 and 17");
+
+        TripRequest maxAdults = new TripRequest("Goa", 2, new BigDecimal("5000"), "", Integer.MAX_VALUE, List.of(), null);
+        assertThat(TripChecks.calculateMinimumRooms(maxAdults)).isEqualTo(1_073_741_824);
+        assertThat(TripChecks.calculateVehicles(maxAdults, new TransportOption("T1", "Bus", BigDecimal.ONE, 4)))
+                .isEqualTo(536_870_912);
+    }
+
+    @Test
+    void compactStateAndHistory_handleNullNestedCollectionsAndElements() {
+        assertThat(TripChecks.compactState(null)).contains("state: null");
+        assertThat(TripChecks.compactState(new TripState(null, null, null, null, null))).contains("request: null");
+
+        ResearchResult sparseResearch = new ResearchResult(
+                java.util.Arrays.asList((AccommodationOption) null),
+                null,
+                null,
+                BigDecimal.ZERO,
+                BigDecimal.ZERO,
+                null
+        );
+        BudgetResult nullProposalBudget = new BudgetResult(
+                null, 1, 1, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, true
+        );
+        TripState sparseState = TripState.start(JAIPUR_SOLO).withResearch(sparseResearch).withBudget(nullProposalBudget);
+        assertThat(TripChecks.compactState(sparseState))
+                .contains("[null]")
+                .contains("proposal=null");
+
+        assertThat(TripChecks.compactHistory(java.util.Arrays.asList((WorkflowStep) null))).isEqualTo("none");
+        assertThat(TripChecks.sanitizeForPrompt("abc", 0)).isEmpty();
+        assertThat(TripChecks.sanitizeForPrompt("abc", -5)).isEmpty();
+    }
 }
